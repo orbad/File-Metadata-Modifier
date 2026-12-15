@@ -1,0 +1,772 @@
+// World objects: fields, stalls, stations, cash pile, unlock pads, truck, coop and decor.
+import * as THREE from 'three';
+import { G } from './state.js';
+import * as M from './models.js';
+import { Pile, getItem, releaseItem } from './containers.js';
+import { Builder, vmesh, rand, randi, pick, clamp, fmt, rrect, easeOutBack, lerp } from './util.js';
+import { PRODUCTS, FIELDS, SHELF_X, SHELF_COLORS, CONVERTERS, CASH_POS, REGISTER_POS, COOP, DOCK, UNLOCK } from './data.js';
+
+const _v = new THREE.Vector3();
+const PI = Math.PI;
+
+function popIn(obj, delay = 0) {
+  obj.userData.pop = -delay;
+  obj.scale.setScalar(0.001);
+  G.popping.push(obj);
+}
+export function updatePops(dt) {
+  for (let i = G.popping.length - 1; i >= 0; i--) {
+    const o = G.popping[i];
+    o.userData.pop += dt / 0.55;
+    const t = clamp(o.userData.pop, 0, 1);
+    o.scale.setScalar(Math.max(0.001, easeOutBack(t)));
+    if (t >= 1) {
+      o.scale.setScalar(1);
+      G.popping.splice(i, 1);
+    }
+  }
+}
+
+const PLANT_SCALE = { carrot: 1.55, tomato: 1.2, corn: 1.05, wheat: 1.25, pumpkin: 1.15 };
+export const growMul = () => Math.pow(0.92, G.S.up.grow || 0) * (G.rainK ? 1 - 0.3 * G.rainK : 1);
+
+// ---------------- Field ----------------
+export class Field {
+  constructor(type, animate) {
+    this.type = type;
+    this.def = FIELDS[type];
+    this.group = new THREE.Group();
+    this.group.position.set(this.def.cx, 0, this.def.cz);
+    G.scene.add(this.group);
+    this.plants = [];
+    this.rows = this.def.rows + (G.S.unlocked['e_' + type] ? 1 : 0);
+    this.buildSoil();
+    for (let r = 0; r < this.rows; r++) for (let c = 0; c < this.def.cols; c++) this.addPlant(r, c, animate ? (r * this.def.cols + c) * 0.04 : 0);
+    if (animate) popIn(this.group);
+  }
+  get pos() {
+    return { x: this.def.cx, z: this.def.cz - ((this.rows - this.def.rows) * this.def.sp) / 2 };
+  }
+  localZ(r) {
+    return ((this.def.rows - 1) / 2 - r) * this.def.sp;
+  }
+  buildSoil() {
+    if (this.soil) {
+      this.group.remove(this.soil);
+      this.soil.geometry.dispose();
+    }
+    const d = this.def;
+    if (d.tree) {
+      const b = new Builder();
+      for (let r = 0; r < this.rows; r++) for (let c = 0; c < d.cols; c++) b.cyl(0.9, 1.0, 0.06, 10, M.C.soil, (c - (d.cols - 1) / 2) * d.sp, 0.03, this.localZ(r));
+      this.soil = vmesh(b.build(), false, true);
+    } else {
+      const w = d.cols * d.sp + 0.3;
+      const depth = this.rows * d.sp + 0.3;
+      this.soil = vmesh(M.soilGeo(w, depth, this.rows), false, true);
+      this.soil.position.z = (this.localZ(0) + this.localZ(this.rows - 1)) / 2;
+    }
+    this.group.add(this.soil);
+  }
+  addPlant(r, c, delay = 0) {
+    const d = this.def;
+    const lx = (c - (d.cols - 1) / 2) * d.sp;
+    const lz = this.localZ(r);
+    const p = {
+      field: this,
+      lx,
+      lz,
+      x: d.cx + lx,
+      z: d.cz + lz,
+      ripe: false,
+      t: rand(0.6, 1.0),
+      golden: false,
+      left: 0,
+      pop: 0,
+      claimed: null,
+    };
+    if (d.tree) {
+      p.mesh = vmesh(M.appleTree(), true, false);
+      p.fruit = vmesh(M.appleFruit(), true, false);
+      p.mesh.add(p.fruit);
+      p.mesh.rotation.y = rand(0, PI * 2);
+      G.colliders.push({ c: [p.x, p.z, 0.3] });
+    } else {
+      p.mesh = vmesh(M.plantGeos(this.type).young, true, false);
+      p.base = PLANT_SCALE[this.type] || 1;
+      p.mesh.position.y = d.tree ? 0 : 0.14;
+      p.mesh.rotation.y = rand(-0.4, 0.4);
+    }
+    p.mesh.position.x = lx;
+    p.mesh.position.z = lz;
+    if (!d.tree) p.mesh.position.y = 0.14;
+    this.group.add(p.mesh);
+    this.plants.push(p);
+    this.setVisual(p);
+    if (delay) popIn(p.mesh, delay);
+    return p;
+  }
+  expand() {
+    this.rows++;
+    this.buildSoil();
+    const r = this.rows - 1;
+    for (let c = 0; c < this.def.cols; c++) this.addPlant(r, c, c * 0.06);
+    G.fx.confetti(_v.set(this.def.cx, 0.5, this.def.cz + this.localZ(r)), 30);
+  }
+  setVisual(p) {
+    const geos = this.def.tree ? null : M.plantGeos(this.type);
+    if (this.def.tree) {
+      const s = p.ripe ? Math.max(0.35, p.left / this.def.yield) : clamp(p.t, 0.05, 1) * 0.8;
+      p.fruit.scale.setScalar(Math.max(0.001, s));
+    } else if (p.ripe) {
+      if (p.mesh.geometry !== geos.ripe) p.mesh.geometry = geos.ripe;
+    } else {
+      if (p.mesh.geometry !== geos.young) p.mesh.geometry = geos.young;
+      p.mesh.scale.setScalar((0.35 + 0.65 * clamp(p.t, 0, 1)) * p.base);
+    }
+  }
+  ripen(p) {
+    p.ripe = true;
+    p.t = 1;
+    p.left = this.def.yield;
+    p.pop = 0.35;
+    p.golden = Math.random() < 0.035;
+    if (p.golden) {
+      p.spark = G.fx.sparkle();
+      p.spark.position.set(p.lx, this.def.tree ? 3.2 : 1.1, p.lz);
+      this.group.add(p.spark);
+    }
+    this.setVisual(p);
+  }
+  // Take one item from a ripe plant. Returns {golden} or null.
+  harvest(p) {
+    if (!p.ripe) return null;
+    const golden = p.golden;
+    p.left--;
+    G.fx.burst(_v.set(p.x, this.def.tree ? 1.8 : 0.4, p.z), [0x5dbb57, 0x8bd66b, 0x3f9a48], 5, 1.6, 2.5, 0.07, 0.6);
+    if (p.left <= 0) {
+      p.ripe = false;
+      p.t = 0;
+      p.claimed = null;
+      if (p.spark) {
+        this.group.remove(p.spark);
+        p.spark = null;
+      }
+      p.golden = false;
+      p.pop = 0.25;
+    }
+    this.setVisual(p);
+    return { golden, world: _v.set(p.x, this.def.tree ? 1.9 : 0.35, p.z).clone() };
+  }
+  nearestRipe(x, z, maxD = 1e9, who = null) {
+    let best = null, bd = maxD * maxD;
+    for (const p of this.plants) {
+      if (!p.ripe) continue;
+      if (who && p.claimed && p.claimed !== who) continue;
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+  ripeCount() {
+    let n = 0;
+    for (const p of this.plants) if (p.ripe) n += p.left;
+    return n;
+  }
+  update(dt) {
+    const gm = growMul();
+    const t = G.time;
+    for (const p of this.plants) {
+      if (!p.ripe) {
+        p.t += dt / (this.def.grow * gm);
+        if (p.t >= 1) this.ripen(p);
+        else this.setVisual(p);
+      }
+      if (p.pop > 0) {
+        p.pop -= dt;
+        const k = Math.sin((Math.max(0, p.pop) / 0.35) * PI) * 0.22;
+        if (this.def.tree) p.fruit.scale.setScalar(Math.max(0.001, (p.ripe ? Math.max(0.35, p.left / this.def.yield) : clamp(p.t, 0.05, 1) * 0.8) * (1 + k * 0.4)));
+        else p.mesh.scale.setScalar((p.ripe ? 1 : 0.35 + 0.65 * p.t) * (1 + k) * p.base);
+      } else if (p.ripe && !this.def.tree && p.mesh.scale.x !== p.base) p.mesh.scale.setScalar(p.base);
+      if (!this.def.tree) p.mesh.rotation.z = Math.sin(t * 1.6 + p.x * 0.7 + p.z) * 0.06;
+      if (p.spark) {
+        p.spark.rotation.y += dt * 3;
+        p.spark.position.y = (this.def.tree ? 3.2 : 1.1) + Math.sin(t * 4) * 0.1;
+      }
+    }
+  }
+}
+
+// ---------------- Market stall ----------------
+function iconTexture(key, bg = true) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const ctx = cv.getContext('2d');
+  if (bg) {
+    ctx.fillStyle = '#fffaf0';
+    ctx.beginPath();
+    ctx.arc(64, 64, 60, 0, PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#a66a3e';
+    ctx.stroke();
+  }
+  if (G.icons[key]) ctx.drawImage(G.icons[key], 14, 14, 100, 100);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export const shelfCap = () => 12 + 4 * (G.S.up.shelf || 0);
+
+export class Shelf {
+  constructor(type, animate) {
+    this.type = type;
+    this.x = SHELF_X[type];
+    this.z = 0;
+    this.group = new THREE.Group();
+    this.group.position.set(this.x, 0, 0);
+    G.scene.add(this.group);
+    this.mesh = vmesh(M.stallGeo(SHELF_COLORS[type]), true, true);
+    this.group.add(this.mesh);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshBasicMaterial({ map: iconTexture(type), transparent: true }));
+    sign.position.set(0.9, 1.68, 0.5);
+    this.group.add(sign);
+    this.pile = new Pile(this.group, new THREE.Vector3(0, 0.8, 0.02), { cols: 4, rows: 3, sx: 0.42, sz: 0.31, cap: shelfCap() });
+    this.queue = [];
+    this.collider = { box: [this.x - 0.98, -0.6, this.x + 0.98, 0.6] };
+    G.colliders.push(this.collider);
+    if (animate) popIn(this.group);
+  }
+  spot(k) {
+    return { x: this.x, z: 1.45 + k * 0.95 };
+  }
+  update(dt) {
+    this.pile.cap = shelfCap();
+    this.pile.update(dt);
+  }
+}
+
+// ---------------- Converter (kitchen / oven / press) ----------------
+export class Converter {
+  constructor(id, animate) {
+    this.id = id;
+    this.def = CONVERTERS[id];
+    this.x = this.def.x;
+    this.z = this.def.z;
+    this.group = new THREE.Group();
+    this.group.position.set(this.x, 0, this.z);
+    G.scene.add(this.group);
+    const geo = id === 'kitchen' ? M.kitchenGeo() : id === 'oven' ? M.ovenGeo() : M.pressGeo();
+    this.model = vmesh(geo, true, true);
+    this.group.add(this.model);
+    if (id === 'kitchen') {
+      this.flame = new THREE.Mesh(M.flameGeo(), new THREE.MeshBasicMaterial({ vertexColors: true }));
+      this.flame.position.y = 0.02;
+      this.group.add(this.flame);
+    }
+    if (id === 'oven') {
+      this.glowMat = new THREE.MeshBasicMaterial({ color: 0x5a2a18 });
+      this.glow = new THREE.Mesh(M.ovenGlowGeo(), this.glowMat);
+      this.group.add(this.glow);
+    }
+    const pallet = vmesh(M.palletGeo(1.3, 0.95), true, true);
+    pallet.position.set(-1.7, 0, 1.75);
+    const table = vmesh(M.tableGeo(1.3, 0.95), true, true);
+    table.position.set(1.7, 0, 1.75);
+    this.group.add(pallet, table);
+    this.in = new Pile(this.group, new THREE.Vector3(-1.7, 0.11, 1.75), { cols: 3, rows: 2, sx: 0.4, sz: 0.4, cap: 12 });
+    this.out = new Pile(this.group, new THREE.Vector3(1.7, 0.57, 1.75), { cols: 3, rows: 2, sx: 0.4, sz: 0.4, cap: 12 });
+    this.inPos = { x: this.x - 1.7, z: this.z + 1.75 };
+    this.outPos = { x: this.x + 1.7, z: this.z + 1.75 };
+    this.busy = false;
+    this.t = 0;
+    this.puffT = 0;
+    G.colliders.push({ c: [this.x, this.z, id === 'oven' ? 1.25 : 1.05] });
+    if (animate) popIn(this.group);
+  }
+  update(dt) {
+    this.in.update(dt);
+    this.out.update(dt);
+    if (!this.busy && this.in.count > 0 && this.out.count < this.out.cap) {
+      const it = this.in.take();
+      this.busy = true;
+      this.t = 0;
+      G.fx.fly(it.mesh, it.world, _v.set(this.x, 1.2, this.z).clone(), 0.35, 0.9, (m) => releaseItem(m), true);
+    }
+    const top = this.id === 'oven' ? 1.4 : 1.3;
+    if (this.busy) {
+      this.t += dt / this.def.time;
+      this.puffT -= dt;
+      if (this.puffT <= 0) {
+        this.puffT = 0.28;
+        if (this.id === 'oven') G.fx.puff(_v.set(this.x + 0.3, 2.2, this.z - 0.35), 1, 0.22, 0xdddddd);
+        else G.fx.puff(_v.set(this.x + rand(-0.3, 0.3), top, this.z + rand(-0.3, 0.3)), 1, 0.2, 0xffffff);
+      }
+      const k = Math.sin(this.t * PI * 6) * 0.03;
+      this.model.scale.set(1 - k, 1 + k, 1 - k);
+      if (this.t >= 1) {
+        this.busy = false;
+        this.model.scale.setScalar(1);
+        const m = getItem(this.def.outType);
+        this.out.add(this.def.outType, m, _v.set(this.x, top + 0.3, this.z).clone(), 0.45);
+        G.game.event('make', this.def.outType, 1);
+      }
+    }
+    if (this.flame) {
+      const f = this.busy ? 1.15 : 0.75;
+      this.flame.scale.set(f + Math.sin(G.time * 17) * 0.08, f + Math.sin(G.time * 23) * 0.15, f + Math.cos(G.time * 19) * 0.08);
+    }
+    if (this.glow) this.glowMat.color.setHex(this.busy ? (Math.sin(G.time * 10) > 0 ? 0xffa040 : 0xff8a30) : 0x5a2a18);
+  }
+}
+
+// ---------------- Cash pile ----------------
+export class CashPile {
+  constructor() {
+    this.group = new THREE.Group();
+    this.group.position.set(CASH_POS.x, 0, CASH_POS.z);
+    G.scene.add(this.group);
+    const mat = vmesh(M.cashMatGeo(), false, true);
+    this.group.add(mat);
+    this.amount = 0;
+    this.bills = [];
+    this.collectT = 0;
+    const reg = vmesh(M.registerGeo(), true, true);
+    reg.position.set(REGISTER_POS.x, 0, REGISTER_POS.z);
+    G.scene.add(reg);
+    G.colliders.push({ box: [REGISTER_POS.x - 0.8, REGISTER_POS.z - 0.45, REGISTER_POS.x + 0.8, REGISTER_POS.z + 0.45] });
+  }
+  slot(i, out) {
+    const layer = Math.floor(i / 6);
+    const r = i % 6;
+    return out.set(((r % 2) - 0.5) * 0.42, 0.05 + layer * 0.04, (Math.floor(r / 2) - 1) * 0.24);
+  }
+  add(amount, fromWorld) {
+    this.amount += amount;
+    const n = clamp(Math.round(amount / 8), 1, 4);
+    for (let i = 0; i < n; i++) {
+      const b = G.fx.bill();
+      const idx = this.bills.length + i;
+      const target = this.group.localToWorld(this.slot(Math.min(idx, 59), new THREE.Vector3()));
+      setTimeout(() => {
+        G.fx.fly(b, fromWorld, target, 0.5, 1.6, (m) => {
+          if (this.bills.length < 60 && this.amount > 0) {
+            this.group.add(m);
+            this.slot(this.bills.length, m.position);
+            m.rotation.set(0, rand(-0.15, 0.15), 0);
+            this.bills.push(m);
+          } else G.fx.freeBill(m);
+        }, false, 6);
+      }, i * 70);
+    }
+  }
+  // Fly all bills to a moving target and pay out.
+  collect(toFn, onEach) {
+    if (this.amount <= 0) return 0;
+    const amount = this.amount;
+    this.amount = 0;
+    const bills = this.bills.splice(0);
+    bills.reverse().forEach((b, i) => {
+      const w = b.getWorldPosition(new THREE.Vector3());
+      setTimeout(() => {
+        G.fx.fly(b, w, toFn, 0.32, 0.8, (m) => {
+          G.fx.freeBill(m);
+          if (onEach) onEach();
+        }, true);
+      }, Math.min(i * 18, 500));
+    });
+    if (!bills.length && onEach) onEach();
+    return amount;
+  }
+}
+
+// ---------------- Unlock pad ----------------
+export class Pad {
+  constructor(def, pos) {
+    this.def = def;
+    this.id = def.id;
+    this.x = pos[0];
+    this.z = pos[1];
+    this.cost = def.cost;
+    this.paid = G.S.padPaid[def.id] || 0;
+    this.cv = document.createElement('canvas');
+    this.cv.width = this.cv.height = 256;
+    this.tex = new THREE.CanvasTexture(this.cv);
+    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.tex.anisotropy = G.renderer.capabilities.getMaxAnisotropy();
+    const mat = new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthWrite: false });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), mat);
+    this.mesh.rotation.x = -PI / 2;
+    this.mesh.position.set(this.x, 0.06, this.z);
+    this.mesh.renderOrder = 2;
+    G.scene.add(this.mesh);
+    this.stand = 0;
+    this.billT = 0;
+    this.drawT = 0;
+    this.affordable = null;
+    this.draw();
+    popIn(this.mesh);
+  }
+  draw() {
+    const ctx = this.cv.getContext('2d');
+    const S = 256;
+    ctx.clearRect(0, 0, S, S);
+    const remain = Math.max(0, this.cost - this.paid);
+    const can = G.S.cash >= remain;
+    ctx.save();
+    rrect(ctx, 14, 14, S - 28, S - 28, 34);
+    ctx.fillStyle = can ? 'rgba(255,255,255,0.34)' : 'rgba(255,255,255,0.2)';
+    ctx.fill();
+    ctx.clip();
+    const f = this.paid / this.cost;
+    if (f > 0) {
+      ctx.fillStyle = 'rgba(126,217,87,0.75)';
+      ctx.fillRect(0, S - 14 - (S - 28) * f, S, S);
+    }
+    ctx.restore();
+    ctx.setLineDash([22, 14]);
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = can ? '#ffffff' : 'rgba(255,255,255,0.8)';
+    rrect(ctx, 14, 14, S - 28, S - 28, 34);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const key = padIcon(this.def);
+    if (G.icons[key]) ctx.drawImage(G.icons[key], 68, 22, 120, 120);
+    if (this.def.kind === 'expand' || this.def.kind === 'helper') {
+      ctx.fillStyle = '#ffd23f';
+      ctx.beginPath();
+      ctx.arc(176, 46, 22, 0, PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#5b3a1a';
+      ctx.font = '700 34px Fredoka, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('+', 176, 47);
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.font = '600 25px Fredoka, system-ui, sans-serif';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(40,60,30,0.55)';
+    ctx.strokeText(this.def.name, S / 2, 160);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(this.def.name, S / 2, 160);
+    ctx.font = '700 46px Fredoka, system-ui, sans-serif';
+    const txt = fmt(Math.ceil(remain));
+    const w = ctx.measureText(txt).width;
+    const bx = S / 2 - (w + 46) / 2;
+    if (G.icons.bill) ctx.drawImage(G.icons.bill, bx - 6, 182, 50, 50);
+    ctx.lineWidth = 8;
+    ctx.strokeText(txt, bx + 46 + w / 2, 208);
+    ctx.fillStyle = can ? '#ffffff' : '#fff1d0';
+    ctx.fillText(txt, bx + 46 + w / 2, 208);
+    this.tex.needsUpdate = true;
+    this.affordable = can;
+  }
+  update(dt, player) {
+    const d2 = (player.pos.x - this.x) ** 2 + (player.pos.z - this.z) ** 2;
+    const on = d2 < 1.25 * 1.25;
+    this.drawT -= dt;
+    if (on && G.S.cash > 0) {
+      this.stand += dt;
+      if (this.stand > 0.25) {
+        const rate = Math.max(this.cost * 0.85, 25) * (1 + this.stand * 0.6);
+        const pay = Math.min(rate * dt, G.S.cash, this.cost - this.paid);
+        G.S.cash -= pay;
+        this.paid += pay;
+        G.S.padPaid[this.id] = this.paid;
+        this.billT -= dt;
+        if (this.billT <= 0) {
+          this.billT = 0.06;
+          const b = G.fx.bill();
+          G.fx.fly(b, _v.set(player.pos.x, 1.2, player.pos.z).clone(), new THREE.Vector3(this.x + rand(-0.4, 0.4), 0.1, this.z + rand(-0.4, 0.4)), 0.3, 0.9, (m) => G.fx.freeBill(m), true, 8);
+          G.audio.pay((this.step = (this.step || 0) + 1));
+        }
+        if (this.drawT <= 0) {
+          this.drawT = 0.05;
+          this.draw();
+        }
+        if (this.paid >= this.cost - 1e-6) {
+          G.game.unlock(this.id);
+          return;
+        }
+      }
+    } else {
+      this.stand = 0;
+      this.step = 0;
+      const can = G.S.cash >= this.cost - this.paid;
+      if (can !== this.affordable && this.drawT <= 0) {
+        this.draw();
+        this.drawT = 0.3;
+      }
+    }
+    const s = this.affordable ? 1 + Math.sin(G.time * 4) * 0.035 : 1;
+    if (!G.popping.includes(this.mesh)) this.mesh.scale.set(s, s, s);
+  }
+  remove() {
+    G.scene.remove(this.mesh);
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.tex.dispose();
+    G.fx.puff(_v.set(this.x, 0.3, this.z), 10, 0.45);
+  }
+}
+
+export function padIcon(def) {
+  switch (def.kind) {
+    case 'field':
+      return def.type === 'apple' ? 'appletree' : def.type;
+    case 'shelf':
+      return def.type;
+    case 'expand':
+      return def.type === 'wheat' ? 'wheat' : def.type;
+    case 'helper':
+      return def.look === 'chef' ? 'chef' : 'farmhand';
+    case 'conv':
+      return def.conv;
+    case 'dock':
+      return 'truck';
+    case 'coop':
+      return 'chicken';
+    case 'cashier':
+      return 'register';
+    case 'decor':
+      return def.decor;
+  }
+  return 'bill';
+}
+
+// ---------------- Delivery truck ----------------
+export class Truck {
+  constructor(animate) {
+    this.group = new THREE.Group();
+    this.mesh = vmesh(M.truckGeo(), true, false);
+    this.group.add(this.mesh);
+    this.group.position.set(48, 0, DOCK.z);
+    G.scene.add(this.group);
+    this.bed = new Pile(this.group, new THREE.Vector3(0.75, 0.86, 0), { cols: 5, rows: 3, sx: 0.42, sz: 0.45, cap: 200 });
+    this.state = 'away';
+    this.timer = animate ? 0.5 : 2;
+    this.order = G.S.truck && G.S.truck.order ? G.S.truck.order : null;
+    this.wheelT = 0;
+    // platform at the dock
+    const b = new Builder();
+    b.box(2.6, 0.08, 1.6, M.C.wood, 0, 0.04, 0);
+    for (let i = 0; i < 6; i++) b.box(0.04, 0.085, 1.6, M.C.woodDark, -1.25 + i * 0.5, 0.045, 0);
+    this.platform = vmesh(b.build(), false, true);
+    this.platform.position.set(DOCK.dropX, 0, DOCK.dropZ);
+    G.scene.add(this.platform);
+    if (animate) popIn(this.platform);
+  }
+  newOrder() {
+    const avail = Object.keys(G.shelves).filter((t) => PRODUCTS[t].price > 0);
+    const n = Math.min(avail.length, avail.length >= 4 ? randi(2, 3) : randi(1, 2));
+    const pickTypes = [];
+    const pool = avail.slice();
+    for (let i = 0; i < n; i++) pickTypes.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    const lvl = G.S.level;
+    this.order = pickTypes.map((t) => ({ type: t, need: randi(3, 5) + Math.min(6, Math.floor(lvl / 3)), have: 0 }));
+    G.S.truck = { order: this.order };
+  }
+  reward() {
+    let v = 0;
+    for (const o of this.order) v += PRODUCTS[o.type].price * o.need;
+    return Math.round(v * 1.8 * G.game.priceMul());
+  }
+  wants(type) {
+    if (this.state !== 'waiting' || !this.order) return false;
+    const o = this.order.find((o) => o.type === type);
+    return o && o.have < o.need;
+  }
+  deliver(type, mesh, from) {
+    const o = this.order.find((o) => o.type === type);
+    o.have++;
+    this.bed.add(type, mesh, from, 0.35);
+    G.S.truck = { order: this.order };
+    if (this.order.every((o) => o.have >= o.need)) this.complete();
+  }
+  complete() {
+    const r = this.reward();
+    this.state = 'leaving';
+    this.timer = 0.9;
+    G.S.truck = null;
+    G.game.truckDone(r, this.group.position);
+  }
+  update(dt) {
+    this.bed.update(dt);
+    const g = this.group.position;
+    if (this.state === 'away') {
+      this.timer -= dt;
+      if (this.timer <= 0) {
+        if (!this.order) this.newOrder();
+        this.state = 'arriving';
+        g.x = 48;
+      }
+    } else if (this.state === 'arriving') {
+      const dx = DOCK.x - g.x;
+      g.x += dx * (1 - Math.exp(-2.2 * dt)) - 0.02;
+      if (Math.abs(dx) < 0.08) {
+        g.x = DOCK.x;
+        this.state = 'waiting';
+        G.audio.honk();
+      }
+    } else if (this.state === 'leaving') {
+      this.timer -= dt;
+      if (this.timer <= 0) {
+        this.speed = (this.speed || 0) + dt * 9;
+        g.x -= this.speed * dt;
+        if (g.x < -50) {
+          this.state = 'away';
+          this.speed = 0;
+          this.timer = 16;
+          this.order = null;
+          while (this.bed.count) releaseItem(this.bed.take().mesh);
+        }
+      }
+    }
+    const moving = this.state === 'arriving' || (this.state === 'leaving' && this.timer <= 0);
+    this.mesh.position.y = moving ? Math.abs(Math.sin(G.time * 18)) * 0.03 : 0;
+    this.mesh.rotation.z = this.state === 'waiting' ? Math.sin(G.time * 2) * 0.005 : 0;
+  }
+}
+
+// ---------------- Chicken coop ----------------
+export class Coop {
+  constructor(animate) {
+    this.group = new THREE.Group();
+    this.group.position.set(COOP.x, 0, COOP.z);
+    G.scene.add(this.group);
+    const house = vmesh(M.coopGeo(), true, true);
+    house.position.set(1.6, 0, -1.2);
+    house.rotation.y = -0.3;
+    this.group.add(house);
+    const b = new Builder();
+    M.fenceRun(b, -3.2, -2.6, 3.2, -2.6, 0xf3e6cf);
+    M.fenceRun(b, -3.2, -2.6, -3.2, 2.4, 0xf3e6cf);
+    M.fenceRun(b, 3.2, -2.6, 3.2, 2.4, 0xf3e6cf);
+    M.fenceRun(b, 3.2, 2.4, -0.6, 2.4, 0xf3e6cf);
+    b.box(6.2, 0.02, 4.8, 0xd9c48a, 0, 0.01, -0.1);
+    for (let i = 0; i < 30; i++) b.box(0.25, 0.025, 0.05, 0xe9d49a, rand(-2.8, 2.8), 0.02, rand(-2.3, 2.2), 0, rand(0, PI), 0);
+    const pen = vmesh(b.build(), true, true);
+    this.group.add(pen);
+    G.colliders.push({ c: [COOP.x + 1.6, COOP.z - 1.2, 1.4] });
+    const nest = vmesh(M.nestGeo(), true, true);
+    nest.position.set(COOP.nestX, 0, COOP.nestZ);
+    G.scene.add(nest);
+    this.nestMesh = nest;
+    const holder = new THREE.Group();
+    holder.position.set(COOP.nestX, 0, COOP.nestZ);
+    G.scene.add(holder);
+    this.nest = new Pile(holder, new THREE.Vector3(0, 0.3, 0), { cols: 3, rows: 2, sx: 0.4, sz: 0.3, cap: 12 });
+    this.nestPos = { x: COOP.nestX, z: COOP.nestZ };
+    this.chickens = [];
+    const geoW = M.chickenGeo(0xffffff), geoB = M.chickenGeo(0xc98a4b);
+    for (let i = 0; i < 4; i++) {
+      const m = vmesh(i === 2 ? geoB : geoW, true, false);
+      m.position.set(rand(-2.5, 0.5), 0, rand(-1.8, 1.8));
+      this.group.add(m);
+      this.chickens.push({ m, tx: m.position.x, tz: m.position.z, wait: rand(0, 2), peck: 0 });
+    }
+    this.layT = 2;
+    if (animate) {
+      popIn(this.group);
+      popIn(nest, 0.2);
+    }
+  }
+  update(dt) {
+    this.nest.update(dt);
+    for (const c of this.chickens) {
+      const p = c.m.position;
+      if (c.wait > 0) {
+        c.wait -= dt;
+        c.peck += dt * 9;
+        c.m.rotation.x = Math.max(0, Math.sin(c.peck)) * 0.5;
+      } else {
+        const dx = c.tx - p.x, dz = c.tz - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.1) {
+          c.wait = rand(0.8, 3);
+          c.tx = rand(-2.7, 2.7);
+          c.tz = rand(-2.1, 1.9);
+          if (c.tx > 0.4 && c.tz < -0.2) c.tx = rand(-2.7, 0);
+        } else {
+          p.x += (dx / d) * 0.9 * dt;
+          p.z += (dz / d) * 0.9 * dt;
+          c.m.rotation.y = Math.atan2(dx, dz);
+          c.m.rotation.x = 0;
+          p.y = Math.abs(Math.sin(G.time * 14)) * 0.04;
+        }
+      }
+    }
+    this.layT -= dt;
+    if (this.layT <= 0) {
+      this.layT = 4.5 * growMul();
+      if (this.nest.count < this.nest.cap) {
+        const c = pick(this.chickens);
+        const from = c.m.getWorldPosition(new THREE.Vector3()).setY(0.5);
+        this.nest.add('egg', getItem('egg'), from, 0.6);
+        c.wait = 0.6;
+        if (G.player && Math.hypot(G.player.pos.x - COOP.x, G.player.pos.z - COOP.z) < 9) G.audio.cluck();
+      }
+    }
+  }
+}
+
+// ---------------- Decorations ----------------
+export class Decor {
+  constructor(def, animate) {
+    this.kind = def.decor;
+    this.group = new THREE.Group();
+    this.group.position.set(def.pad[0], 0, def.pad[1]);
+    G.scene.add(this.group);
+    if (this.kind === 'flowers') {
+      this.group.add(vmesh(M.flowersDecorGeo(), true, true));
+    } else if (this.kind === 'fountain') {
+      this.group.add(vmesh(M.fountainGeo(), true, true));
+      G.colliders.push({ c: [def.pad[0], def.pad[1], 1.5] });
+      this.dropT = 0;
+    } else if (this.kind === 'pond') {
+      this.group.add(vmesh(M.pondGeo(), false, true));
+      this.ducks = [];
+      const dg = M.duckGeo();
+      for (let i = 0; i < 3; i++) {
+        const d = vmesh(dg, true, false);
+        this.group.add(d);
+        this.ducks.push({ m: d, a: (i / 3) * PI * 2, r: 1.2 + i * 0.5, s: 0.25 + i * 0.07 });
+      }
+      G.colliders.push({ c: [def.pad[0], def.pad[1], 3.2] });
+    } else if (this.kind === 'windmill') {
+      this.group.add(vmesh(M.windmillGeo(), true, true));
+      this.blades = vmesh(M.bladesGeo(), true, false);
+      this.blades.position.set(0, 4.7, 1.4);
+      this.group.add(this.blades);
+      G.colliders.push({ c: [def.pad[0], def.pad[1], 1.6] });
+    }
+    if (animate) popIn(this.group);
+  }
+  update(dt) {
+    if (this.blades) this.blades.rotation.z += dt * 0.6;
+    if (this.ducks)
+      for (const d of this.ducks) {
+        d.a += dt * d.s;
+        d.m.position.set(Math.cos(d.a) * d.r * 1.3, 0.12 + Math.sin(G.time * 2 + d.a) * 0.03, Math.sin(d.a) * d.r);
+        d.m.rotation.y = -d.a;
+      }
+    if (this.kind === 'fountain') {
+      this.dropT -= dt;
+      if (this.dropT <= 0) {
+        this.dropT = 0.1;
+        const p = this.group.position;
+        G.fx.burst(_v.set(p.x, 2.0, p.z), [0x9fdcf5, 0xd6f2ff], 2, 1.1, 3.2, 0.07, 0.75, 9);
+      }
+    }
+  }
+}
+
+export { popIn };

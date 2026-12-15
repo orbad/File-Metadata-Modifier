@@ -1,0 +1,406 @@
+// Renderer, camera, light, terrain and the static scenery of the valley.
+import * as THREE from 'three';
+import { G } from './state.js';
+import { Builder, vmesh, rand, pick, clamp, damp, lerp } from './util.js';
+import * as M from './models.js';
+import { BOUNDS, FIELDS, COMPOST_POS } from './data.js';
+
+export function createRenderer(canvas) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  return renderer;
+}
+
+export function createScene() {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xbfe8ff);
+  scene.fog = new THREE.Fog(0xbfe8ff, 70, 150);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8fbf6a, 1.15);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff1d6, 2.7);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const sc = sun.shadow.camera;
+  sc.left = -26;
+  sc.right = 26;
+  sc.top = 26;
+  sc.bottom = -26;
+  sc.near = 1;
+  sc.far = 80;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
+  scene.add(sun, sun.target);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 200);
+  G.scene = scene;
+  G.camera = camera;
+  G.sun = sun;
+  G.hemi = hemi;
+  G.camTarget = new THREE.Vector3(0, 0, 0);
+  G.camZoom = 1;
+  return { scene, camera };
+}
+
+// Reserved rectangles where scattered decoration must not go.
+const RESERVED = [];
+function reserve(x1, z1, x2, z2) {
+  RESERVED.push([Math.min(x1, x2), Math.min(z1, z2), Math.max(x1, x2), Math.max(z1, z2)]);
+}
+function free(x, z, pad = 0.4) {
+  for (const r of RESERVED) if (x > r[0] - pad && x < r[2] + pad && z > r[1] - pad && z < r[3] + pad) return false;
+  return true;
+}
+
+export function buildTerrain(scene) {
+  // Grass with soft colour patches
+  const g = new THREE.PlaneGeometry(170, 140, 68, 56);
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, 0, -12);
+  const cols = new Float32Array(g.attributes.position.count * 3);
+  const ca = new THREE.Color(M.C.grass), cb = new THREE.Color(M.C.grass2), cc = new THREE.Color(0xa3dc78);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < g.attributes.position.count; i++) {
+    const x = g.attributes.position.getX(i), z = g.attributes.position.getZ(i);
+    const n = Math.sin(x * 0.21 + Math.cos(z * 0.17) * 2) * 0.5 + Math.sin(z * 0.13 - x * 0.07) * 0.5;
+    tmp.copy(ca).lerp(n > 0 ? cc : cb, Math.abs(n) * 0.7);
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  const ground = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Paths, plaza and road
+  const b = new Builder();
+  const SAND = M.C.sand;
+  const strip = (x1, z1, x2, z2, w, c = SAND, y = 0.02) => {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const ang = Math.atan2(z2 - z1, x2 - x1);
+    b.box(len, y, w, c, (x1 + x2) / 2, y / 2, (z1 + z2) / 2, 0, -ang, 0);
+    b.cyl(w / 2, w / 2, y, 12, c, x1, y / 2, z1);
+    b.cyl(w / 2, w / 2, y, 12, c, x2, y / 2, z2);
+    reserve(x1 - (Math.abs(z2 - z1) > 0.1 ? w / 2 : 0), z1 - w / 2, x2 + (Math.abs(z2 - z1) > 0.1 ? w / 2 : 0), z2 + w / 2);
+  };
+  strip(-13.5, -2.7, 14, -2.7, 2.4);
+  strip(0, -2.7, 0, -27.5, 2.2);
+  strip(-11.5, -11.7, 11.5, -11.7, 1.7);
+  strip(-11.5, -19.8, 11.5, -19.8, 1.7);
+  strip(13.6, -2.7, 13.6, -6.6, 1.8);
+  strip(-40, 5.4, 40, 5.4, 1.6, 0xead2a0);
+  // plaza in front of the stalls
+  b.box(24.4, 0.022, 5.0, 0xd9c7a0, 0, 0.011, 2.45);
+  b.box(24, 0.026, 4.6, 0xf2e4c4, 0, 0.013, 2.45);
+  reserve(-12, 0.2, 12, 4.8);
+  // road
+  b.box(110, 0.02, 4.2, 0xb8ad96, 0, 0.01, 8.4);
+  b.box(110, 0.022, 0.12, 0xa1967f, 0, 0.011, 6.35);
+  b.box(110, 0.022, 0.12, 0xa1967f, 0, 0.011, 10.45);
+  for (let x = -54; x < 54; x += 3) b.box(1.4, 0.026, 0.14, 0xf7f0de, x, 0.013, 8.4);
+  reserve(-60, 4.4, 60, 10.6);
+  const paths = vmesh(b.build(), false, true);
+  scene.add(paths);
+
+  // reserve farm areas
+  for (const k in FIELDS) {
+    const f = FIELDS[k];
+    const w = f.cols * f.sp, d = (f.rows + 1) * f.sp;
+    reserve(f.cx - w / 2 - 0.6, f.cz - d / 2 - f.sp - 0.6, f.cx + w / 2 + 0.6, f.cz + d / 2 + 0.6);
+  }
+  reserve(-11, -1.5, 11, 1.2); // stalls
+  reserve(-2.2, -27, 2.2, -5.5); // converters
+  reserve(12.5, -14, 20, -5.8); // coop
+  reserve(-19, -9, -13.8, -3.2); // house
+  reserve(-17.5, -14.5, -11.5, -10); // flower garden
+  reserve(11.5, -25, 20.5, -17); // pond
+  reserve(-18.5, -28, -13.5, -23); // windmill
+  reserve(11.8, -0.8, 16.6, 4); // fountain
+  reserve(COMPOST_POS.x - 1, COMPOST_POS.z - 1, COMPOST_POS.x + 1, COMPOST_POS.z + 1);
+}
+
+export function buildScenery(scene) {
+  const b = new Builder();
+  // perimeter fence
+  M.fenceRun(b, -22, -32, 22, -32);
+  M.fenceRun(b, -22, -32, -22, 4.3);
+  M.fenceRun(b, 22, -32, 22, -1.5);
+  M.fenceRun(b, -22, 4.3, -12.6, 4.3);
+  G.colliders.push({ box: [-22.3, 4.05, -12.4, 4.55] });
+
+  // farmhouse
+  const hg = M.houseGeo();
+  const houseMesh = vmesh(hg, true, true);
+  houseMesh.position.set(-16.5, 0, -6.5);
+  scene.add(houseMesh);
+  G.colliders.push({ box: [-18.8, -8.4, -14.2, -3.4] });
+  // mailbox + sign near house
+  b.box(0.08, 1.0, 0.08, M.C.woodDark, -13.6, 0.5, -3.9);
+  b.box(0.3, 0.25, 0.45, 0x4f8fd8, -13.6, 1.1, -3.9);
+
+  // trees around the farm
+  const pts = [];
+  const tryTree = (x, z, minD) => {
+    for (const p of pts) if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < minD * minD) return false;
+    pts.push([x, z]);
+    return true;
+  };
+  for (let i = 0; i < 900 && pts.length < 170; i++) {
+    const side = Math.random();
+    let x, z;
+    if (side < 0.3) {
+      x = rand(-40, -23.6);
+      z = rand(-48, 13);
+    } else if (side < 0.6) {
+      x = rand(23.6, 40);
+      z = rand(-48, 13);
+    } else if (side < 0.88) {
+      x = rand(-40, 40);
+      z = rand(-50, -33.6);
+    } else {
+      x = rand(-40, 40);
+      z = rand(12, 24);
+    }
+    if (!tryTree(x, z, 2.3)) continue;
+    const s = rand(0.85, 1.35);
+    if (Math.random() < 0.55) M.pineGeo(b, x, z, s);
+    else M.roundTreeGeo(b, x, z, s);
+  }
+  // a few trees inside the fence corners
+  for (const [x, z, s] of [[-19.5, -1.5, 1.1], [19.8, -3.5, 1.0], [-19.8, -18.5, 1.2], [19.8, -28.5, 1.1], [-10.5, -29.5, 1.0], [10.5, -29.8, 0.95]]) {
+    M.roundTreeGeo(b, x, z, s);
+    G.colliders.push({ c: [x, z, 0.5] });
+  }
+
+  // bushes along fence and scattered decorations
+  for (let i = 0; i < 40; i++) {
+    const t = Math.random();
+    const [x, z] = t < 0.33 ? [rand(-21, 21), -31.2] : t < 0.66 ? [-21.2, rand(-31, 3)] : [21.2, rand(-31, -2)];
+    M.bushGeo(b, x, z, rand(0.7, 1.2));
+  }
+  for (let i = 0; i < 400; i++) {
+    const x = rand(-21, 21), z = rand(-31, 4);
+    if (!free(x, z)) continue;
+    const r = Math.random();
+    if (r < 0.45) M.tuftGeo(b, x, z);
+    else if (r < 0.8) M.flowerGeo(b, x, z, pick([0xffffff, 0xf6cd45, 0xef8fae, 0x9b8bd4, 0xe76f51]));
+    else if (r < 0.9) M.rockGeo(b, x, z, rand(0.4, 0.8));
+  }
+  for (let i = 0; i < 160; i++) {
+    const x = rand(-45, 45), z = rand(-46, 22);
+    if (Math.abs(x) < 22 && z > -32 && z < 4.5) continue;
+    if (z > 4 && z < 11) continue;
+    if (Math.random() < 0.6) M.tuftGeo(b, x, z);
+    else M.flowerGeo(b, x, z, pick([0xffffff, 0xf6cd45, 0xef8fae]));
+  }
+
+  // lamp posts
+  const glass = new Builder();
+  const lamps = [[-11.6, -4.2], [11.6, -4.2], [1.5, -12.8], [-1.5, -20.8], [-12, 4.5], [12, 4.5], [1.5, -4.2]];
+  for (const [x, z] of lamps) {
+    M.lampGeo(b, x, z);
+    M.lampGlassGeo(glass, x, z);
+    G.colliders.push({ c: [x, z, 0.2] });
+  }
+  const scenery = vmesh(b.build(), true, true);
+  scene.add(scenery);
+  G.lampMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+  const glassMesh = new THREE.Mesh(glass.build(), G.lampMat);
+  scene.add(glassMesh);
+  G.lampPositions = lamps;
+  const gc = document.createElement('canvas');
+  gc.width = gc.height = 64;
+  const gx = gc.getContext('2d');
+  const grd = gx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,240,190,1)');
+  grd.addColorStop(0.35, 'rgba(255,220,140,0.45)');
+  grd.addColorStop(1, 'rgba(255,210,120,0)');
+  gx.fillStyle = grd;
+  gx.fillRect(0, 0, 64, 64);
+  const gtex = new THREE.CanvasTexture(gc);
+  G.glowMat = new THREE.SpriteMaterial({ map: gtex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 });
+  for (const [x, z] of lamps) {
+    const sp = new THREE.Sprite(G.glowMat);
+    sp.position.set(x, 2.37, z);
+    sp.scale.set(2.2, 2.2, 1);
+    scene.add(sp);
+  }
+
+  // compost bin
+  const comp = vmesh(M.compostGeo(), true, true);
+  comp.position.set(COMPOST_POS.x, 0, COMPOST_POS.z);
+  comp.rotation.y = 0.3;
+  scene.add(comp);
+  G.compostMesh = comp;
+  G.colliders.push({ c: [COMPOST_POS.x, COMPOST_POS.z, 0.55] });
+
+  // butterflies
+  G.butterflies = [];
+  const wingCols = [0xffd23f, 0xffffff, 0xef8fae, 0x9fc6e8, 0xff9f43];
+  for (let i = 0; i < 9; i++) {
+    const grp = new THREE.Group();
+    const c = pick(wingCols);
+    const wg = M.butterflyWing(c);
+    const l = vmesh(wg, false);
+    const r = vmesh(wg, false);
+    r.scale.x = -1;
+    grp.add(l, r);
+    grp.position.set(rand(-18, 18), rand(0.8, 1.6), rand(-28, 2));
+    scene.add(grp);
+    G.butterflies.push({ g: grp, l, r, t: rand(0, 10), tx: grp.position.x, tz: grp.position.z, sp: rand(0.8, 1.4) });
+  }
+
+  // fireflies (night)
+  const ffGeo = new THREE.IcosahedronGeometry(0.06, 0);
+  G.ffMat = new THREE.MeshBasicMaterial({ color: 0xfff59a, transparent: true, opacity: 0 });
+  G.fireflies = [];
+  for (let i = 0; i < 26; i++) {
+    const m = new THREE.Mesh(ffGeo, G.ffMat);
+    m.position.set(rand(-20, 20), rand(0.4, 1.6), rand(-30, 4));
+    scene.add(m);
+    G.fireflies.push({ m, ox: m.position.x, oz: m.position.z, t: rand(0, 10) });
+  }
+}
+
+// ---------- Day / night ----------
+const KEYS = [
+  { t: 0.0, sky: 0xbfe8ff, sun: 0xfff1d6, si: 2.7, hi: 1.15, hs: 0xffffff, hg: 0x8fbf6a },
+  { t: 0.5, sky: 0xbfe8ff, sun: 0xfff1d6, si: 2.7, hi: 1.15, hs: 0xffffff, hg: 0x8fbf6a },
+  { t: 0.62, sky: 0xffd9a8, sun: 0xffc786, si: 2.5, hi: 1.05, hs: 0xffe8cc, hg: 0x9fbf6a },
+  { t: 0.71, sky: 0xb4a9dc, sun: 0xffb39a, si: 1.7, hi: 1.05, hs: 0xe0d6ff, hg: 0x86a07c },
+  { t: 0.79, sky: 0x7484c4, sun: 0xb9c8ff, si: 1.35, hi: 1.05, hs: 0xc8d2ff, hg: 0x6f8f80 },
+  { t: 0.88, sky: 0x7484c4, sun: 0xb9c8ff, si: 1.35, hi: 1.05, hs: 0xc8d2ff, hg: 0x6f8f80 },
+  { t: 0.95, sky: 0xf8cdb8, sun: 0xffd2a8, si: 2.2, hi: 1.05, hs: 0xffeedd, hg: 0x8fbf6a },
+  { t: 1.0, sky: 0xbfe8ff, sun: 0xfff1d6, si: 2.7, hi: 1.15, hs: 0xffffff, hg: 0x8fbf6a },
+];
+const ca = new THREE.Color(), cb = new THREE.Color();
+function mixHex(a, b, t, out) {
+  ca.set(a);
+  cb.set(b);
+  return out.copy(ca).lerp(cb, t);
+}
+export const DAY_LEN = 420;
+
+export function updateSky(dt) {
+  G.dayT = (G.dayT + dt / DAY_LEN) % 1;
+  const t = G.dayT;
+  let i = 0;
+  while (i < KEYS.length - 2 && KEYS[i + 1].t <= t) i++;
+  const a = KEYS[i], b = KEYS[i + 1];
+  const k = clamp((t - a.t) / (b.t - a.t || 1), 0, 1);
+  const s = k * k * (3 - 2 * k);
+  mixHex(a.sky, b.sky, s, G.scene.background);
+  G.scene.fog.color.copy(G.scene.background);
+  mixHex(a.sun, b.sun, s, G.sun.color);
+  G.sun.intensity = lerp(a.si, b.si, s);
+  G.hemi.intensity = lerp(a.hi, b.hi, s) * (G.rainK ? 1 - G.rainK * 0.12 : 1);
+  mixHex(a.hs, b.hs, s, G.hemi.color);
+  mixHex(a.hg, b.hg, s, G.hemi.groundColor);
+  // night factor for lamps/fireflies
+  const night = t > 0.68 && t < 0.95 ? Math.min(1, Math.min((t - 0.68) / 0.06, (0.95 - t) / 0.05)) : 0;
+  G.night = night;
+  G.lampMat.color.setRGB(1, 0.95, 0.75).multiplyScalar(0.75 + night * 0.6);
+  G.ffMat.opacity = night * 0.9;
+  G.glowMat.opacity = night * 0.85;
+  if (G.onSky) G.onSky(t, night);
+}
+
+export function updateCamera(dt, follow, instant = false) {
+  const cam = G.camera;
+  const aspect = cam.aspect;
+  const tan = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+  const dh = 8.4 / tan;
+  const dw = 5.4 / (tan * aspect);
+  const dist = clamp(Math.max(dh, dw), 18, 33) * G.camZoom;
+  const pitch = THREE.MathUtils.degToRad(50);
+  const lx = instant ? 1 : 1 - Math.exp(-6 * dt);
+  G.camTarget.x += (follow.x - G.camTarget.x) * lx;
+  G.camTarget.z += (follow.z - 0.8 - G.camTarget.z) * lx;
+  G.camTarget.x = clamp(G.camTarget.x, BOUNDS.minX + 3, BOUNDS.maxX - 3);
+  G.camTarget.z = clamp(G.camTarget.z, BOUNDS.minZ + 2, BOUNDS.maxZ - 4);
+  cam.position.set(G.camTarget.x, Math.sin(pitch) * dist, G.camTarget.z + Math.cos(pitch) * dist);
+  cam.lookAt(G.camTarget.x, 0, G.camTarget.z);
+  // keep the shadow frustum around what we see
+  const sun = G.sun;
+  sun.target.position.set(G.camTarget.x, 0, G.camTarget.z - 4);
+  sun.position.set(G.camTarget.x + 12, 30, G.camTarget.z + 4);
+  const ext = clamp(dist * 0.62, 16, 30);
+  const sc = sun.shadow.camera;
+  if (Math.abs(sc.right - ext) > 0.5) {
+    sc.left = -ext;
+    sc.right = ext;
+    sc.top = ext;
+    sc.bottom = -ext;
+    sc.updateProjectionMatrix();
+  }
+}
+
+export function updateAmbient(dt) {
+  const t = G.time;
+  for (const b of G.butterflies) {
+    b.t += dt;
+    const p = b.g.position;
+    const dx = b.tx - p.x, dz = b.tz - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.5) {
+      b.tx = clamp(p.x + rand(-6, 6), -20, 20);
+      b.tz = clamp(p.z + rand(-6, 6), -30, 3);
+    } else {
+      p.x += (dx / d) * b.sp * dt;
+      p.z += (dz / d) * b.sp * dt;
+      b.g.rotation.y = Math.atan2(dx, dz) - Math.PI / 2;
+    }
+    p.y = 1.1 + Math.sin(b.t * 2.3) * 0.35;
+    const f = Math.sin(b.t * 22) * 0.9;
+    b.l.rotation.z = f;
+    b.r.rotation.z = -f;
+    b.g.visible = G.night < 0.6;
+  }
+  if (G.night > 0.01) {
+    for (const f of G.fireflies) {
+      f.t += dt;
+      f.m.position.set(f.ox + Math.sin(f.t * 0.7) * 1.2, 0.8 + Math.sin(f.t * 1.3) * 0.4, f.oz + Math.cos(f.t * 0.5) * 1.2);
+    }
+  }
+}
+
+// Push a circle (x,z,r) out of all static colliders
+export function collide(p, r) {
+  for (const c of G.colliders) {
+    if (c.off) continue;
+    if (c.c) {
+      const dx = p.x - c.c[0], dz = p.z - c.c[1];
+      const rr = c.c[2] + r;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < rr * rr) {
+        const d = Math.sqrt(d2) || 0.001;
+        p.x = c.c[0] + (dx / d) * rr;
+        p.z = c.c[1] + (dz / d) * rr;
+      }
+    } else if (c.box) {
+      const [x1, z1, x2, z2] = c.box;
+      const cx = clamp(p.x, x1, x2), cz = clamp(p.z, z1, z2);
+      const dx = p.x - cx, dz = p.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < r * r) {
+        if (d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          p.x = cx + (dx / d) * r;
+          p.z = cz + (dz / d) * r;
+        } else {
+          // inside the box: push out the shortest way
+          const l = p.x - x1, rr = x2 - p.x, t = p.z - z1, bb = z2 - p.z;
+          const m = Math.min(l, rr, t, bb);
+          if (m === l) p.x = x1 - r;
+          else if (m === rr) p.x = x2 + r;
+          else if (m === t) p.z = z1 - r;
+          else p.z = z2 + r;
+        }
+      }
+    }
+  }
+  p.x = clamp(p.x, BOUNDS.minX, BOUNDS.maxX);
+  p.z = clamp(p.z, BOUNDS.minZ, BOUNDS.maxZ);
+}

@@ -1,0 +1,338 @@
+// Player, farmhands and visiting shoppers.
+import * as THREE from 'three';
+import { G } from './state.js';
+import { buildCharacter, disposeCharacter, SKINS, HAIRS, SHIRTS, PANTS } from './models.js';
+import { Stack, getItem, releaseItem } from './containers.js';
+import { collide } from './world.js';
+import { angleLerp, clamp, rand, randi, pick, damp } from './util.js';
+import { PRODUCTS, SIDEWALK_Z, COOP } from './data.js';
+
+const _v = new THREE.Vector3();
+
+function animate(ch, st, dt, speed, carrying, front = false) {
+  const moving = speed > 0.2;
+  st.amt = damp(st.amt || 0, moving ? 1 : 0, 10, dt);
+  st.phase = (st.phase || 0) + dt * (4 + speed * 1.7) * (moving ? 1 : 0.3);
+  const s = Math.sin(st.phase);
+  ch.legL.rotation.x = s * 0.7 * st.amt;
+  ch.legR.rotation.x = -s * 0.7 * st.amt;
+  if (front && carrying) {
+    ch.armL.rotation.x = ch.armR.rotation.x = -1.1;
+  } else {
+    const a = carrying ? 0.25 : 0.6;
+    ch.armL.rotation.x = -s * a * st.amt;
+    ch.armR.rotation.x = s * a * st.amt;
+  }
+  ch.root.position.y = Math.abs(s) * 0.07 * st.amt + (1 - st.amt) * Math.sin(G.time * 2.2 + (st.seed || 0)) * 0.012;
+  ch.root.rotation.x = st.amt * 0.06;
+}
+
+// Shared walking helper. Returns true when within `tol` of target.
+function walkTo(a, tx, tz, dt, tol = 0.15, useCollide = true) {
+  const dx = tx - a.pos.x, dz = tz - a.pos.z;
+  const d = Math.hypot(dx, dz);
+  if (d <= tol) {
+    a.vel.set(0, 0, 0);
+    return true;
+  }
+  const sp = Math.min(a.speed, d / dt);
+  a.vel.set((dx / d) * sp, 0, (dz / d) * sp);
+  a.pos.x += a.vel.x * dt;
+  a.pos.z += a.vel.z * dt;
+  if (useCollide) collide(a.pos, 0.3);
+  a.facing = angleLerp(a.facing, Math.atan2(dx, dz), 1 - Math.exp(-12 * dt));
+  return false;
+}
+
+// ---------------- Player ----------------
+export class Player {
+  constructor() {
+    this.ch = buildCharacter({ overalls: true, hat: 'straw', backpack: true, shirt: 0xf6f1e4, pants: 0x3f7cc4, skin: SKINS[1], hair: HAIRS[1] });
+    this.group = this.ch.group;
+    G.scene.add(this.group);
+    this.pos = new THREE.Vector3(0, 0, -4);
+    this.vel = new THREE.Vector3();
+    this.facing = 0;
+    this.anim = { seed: 0 };
+    const anchor = new THREE.Object3D();
+    anchor.position.set(0, 0.6, -0.5);
+    this.ch.root.add(anchor);
+    this.stack = new Stack(anchor, this.cap());
+    this.ring = null;
+  }
+  cap() {
+    return 6 + 2 * (G.S.up.cap || 0);
+  }
+  get speed() {
+    return 5.4 * (1 + 0.07 * (G.S.up.speed || 0));
+  }
+  update(dt, input) {
+    this.stack.cap = this.cap();
+    const tx = input.x * this.speed, tz = input.y * this.speed;
+    const k = 1 - Math.exp(-14 * dt);
+    this.vel.x += (tx - this.vel.x) * k;
+    this.vel.z += (tz - this.vel.z) * k;
+    this.pos.x += this.vel.x * dt;
+    this.pos.z += this.vel.z * dt;
+    collide(this.pos, 0.32);
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    if (Math.hypot(input.x, input.y) > 0.05) this.facing = angleLerp(this.facing, Math.atan2(input.x, input.y), 1 - Math.exp(-14 * dt));
+    this.group.position.copy(this.pos);
+    this.group.rotation.y = this.facing;
+    animate(this.ch, this.anim, dt, sp, this.stack.count > 0);
+    // velocity in local space for stack sway
+    const c = Math.cos(this.facing), s = Math.sin(this.facing);
+    const lx = this.vel.x * c - this.vel.z * s;
+    const lz = this.vel.x * s + this.vel.z * c;
+    this.stack.update(dt, lx, lz);
+  }
+  backWorld() {
+    return this.stack.anchor.getWorldPosition(new THREE.Vector3());
+  }
+}
+
+// ---------------- Farmhand ----------------
+function resolve(name) {
+  const [kind, key] = name.split(':');
+  if (kind === 'field') {
+    const f = G.fields[key];
+    return f && { kind: 'field', field: f, type: key };
+  }
+  if (kind === 'shelf') {
+    const s = G.shelves[key];
+    return s && { kind: 'pile', pile: s.pile, type: key, x: s.x, z: -1.35 };
+  }
+  if (kind === 'in') {
+    const c = G.convs[key];
+    return c && { kind: 'pile', pile: c.in, type: c.def.inType, x: c.inPos.x, z: c.inPos.z + 1.0 };
+  }
+  if (kind === 'out') {
+    const c = G.convs[key];
+    return c && { kind: 'pile', pile: c.out, type: c.def.outType, x: c.outPos.x, z: c.outPos.z + 1.0 };
+  }
+  if (kind === 'nest') {
+    const c = G.coop;
+    return c && { kind: 'pile', pile: c.nest, type: 'egg', x: COOP.nestX - 0.2, z: COOP.nestZ + 1.0 };
+  }
+  return null;
+}
+
+export class Helper {
+  constructor(def, animate) {
+    this.def = def;
+    const chef = def.look === 'chef';
+    this.ch = buildCharacter({
+      hat: chef ? 'chef' : 'cap',
+      hatColor: def.shirt,
+      shirt: def.shirt,
+      pants: chef ? 0x4a4e69 : 0x6b705c,
+      apron: chef,
+      skin: pick(SKINS),
+      hair: pick(HAIRS),
+      backpack: !chef,
+    });
+    this.group = this.ch.group;
+    G.scene.add(this.group);
+    const start = resolve(def.route[0][0]);
+    const sx = start.field ? start.field.def.cx : start.x;
+    const sz = start.field ? start.field.def.cz + 2 : start.z;
+    this.pos = new THREE.Vector3(def.pad[0], 0, def.pad[1]);
+    this.vel = new THREE.Vector3();
+    this.facing = 0;
+    this.anim = { seed: rand(0, 6) };
+    const anchor = new THREE.Object3D();
+    anchor.position.set(0, chef ? 0.75 : 0.6, chef ? 0.4 : -0.5);
+    this.ch.root.add(anchor);
+    this.front = chef;
+    this.stack = new Stack(anchor, this.cap());
+    this.leg = 0;
+    this.state = 'gather';
+    this.cool = 0;
+    this.wait = 0;
+    this.target = null;
+    this.idleSpot = { x: sx, z: sz };
+    if (animate) {
+      this.group.scale.setScalar(0.01);
+      this.grow = 0;
+    }
+  }
+  cap() {
+    return 4 + (G.S.up.helper || 0);
+  }
+  get speed() {
+    return 3.3 * (1 + 0.1 * (G.S.up.helper || 0));
+  }
+  update(dt) {
+    this.stack.cap = this.cap();
+    const leg = this.def.route[this.leg];
+    const src = resolve(leg[0]);
+    const dst = resolve(leg[1]);
+    this.cool -= dt;
+    if (!src || !dst) return;
+    if (this.state === 'gather') {
+      if (this.stack.full) this.state = 'deliver';
+      else if (src.kind === 'field') {
+        const f = src.field;
+        if (this.target && (!this.target.ripe || this.target.claimed !== this)) this.target = null;
+        if (!this.target) {
+          this.target = f.nearestRipe(this.pos.x, this.pos.z, 1e9, this);
+          if (this.target) this.target.claimed = this;
+        }
+        if (this.target) {
+          this.wait = 0;
+          if (walkTo(this, this.target.x, this.target.z + 0.35, dt, 0.25, false) && this.cool <= 0) {
+            const r = f.harvest(this.target);
+            if (r) {
+              this.stack.add(f.type, getItem(f.type), r.world);
+              this.cool = 0.22;
+              if (r.golden) G.game.golden(f.type, r.world);
+            }
+            if (!this.target.ripe) {
+              this.target.claimed = null;
+              this.target = null;
+            }
+          }
+        } else if (this.stack.count > 0) this.state = 'deliver';
+        else {
+          walkTo(this, f.def.cx + (f.def.cols * f.def.sp) / 2 + 0.6, f.def.cz + 1.2, dt, 0.3);
+        }
+      } else {
+        if (walkTo(this, src.x, src.z, dt, 0.3)) {
+          if (src.pile.count > 0 && this.cool <= 0) {
+            const it = src.pile.take();
+            this.stack.add(it.type, it.mesh, it.world);
+            this.cool = 0.14;
+            this.wait = 0;
+          } else if (src.pile.count === 0) {
+            this.wait += dt;
+            if (this.stack.count > 0 && this.wait > 1.2) this.state = 'deliver';
+          }
+        }
+      }
+    } else if (this.state === 'deliver') {
+      if (this.target) {
+        this.target.claimed = null;
+        this.target = null;
+      }
+      if (walkTo(this, dst.x, dst.z, dt, 0.3)) {
+        if (this.stack.countOf(dst.type) === 0) {
+          // anything else we carry is not wanted here: let it vanish into the pile
+          while (this.stack.count) releaseItem(this.stack.take().mesh);
+          this.leg = (this.leg + 1) % this.def.route.length;
+          this.state = 'gather';
+          this.wait = 0;
+        } else if (!dst.pile.full && this.cool <= 0) {
+          const it = this.stack.take(dst.type);
+          dst.pile.add(it.type, it.mesh, it.world);
+          this.cool = 0.12;
+        }
+      }
+    }
+    if (this.grow !== undefined && this.grow < 1) {
+      this.grow = Math.min(1, this.grow + dt * 2);
+      const t = this.grow;
+      this.group.scale.setScalar(Math.max(0.01, 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2)));
+    }
+    this.group.position.copy(this.pos);
+    this.group.rotation.y = this.facing;
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    animate(this.ch, this.anim, dt, sp, this.stack.count > 0, this.front);
+    const c = Math.cos(this.facing), s = Math.sin(this.facing);
+    this.stack.update(dt, this.vel.x * c - this.vel.z * s, this.vel.x * s + this.vel.z * c);
+    this.vel.multiplyScalar(0.5);
+  }
+}
+
+// ---------------- Shopper ----------------
+export class Customer {
+  constructor(shelf, want, startX = 0) {
+    const hats = [null, null, null, 'sun', 'cap'];
+    const hat = pick(hats);
+    this.ch = buildCharacter({
+      skin: pick(SKINS),
+      hair: pick(HAIRS),
+      shirt: pick(SHIRTS),
+      pants: pick(PANTS),
+      hairStyle: randi(0, 3),
+      hat,
+      hatColor: pick([0xef8fae, 0xe9c46a, 0x2a9d8f, 0x9b8bd4]),
+    });
+    this.group = this.ch.group;
+    G.scene.add(this.group);
+    this.fromLeft = Math.random() < 0.5;
+    this.pos = new THREE.Vector3((this.fromLeft ? -1 : 1) * (startX || rand(24, 27)), 0, SIDEWALK_Z + rand(-0.35, 0.35));
+    this.vel = new THREE.Vector3();
+    this.facing = this.fromLeft ? Math.PI / 2 : -Math.PI / 2;
+    this.speed = rand(2.8, 3.3);
+    this.anim = { seed: rand(0, 6) };
+    this.shelf = shelf;
+    this.type = shelf.type;
+    this.want = want;
+    this.got = 0;
+    this.state = 'in';
+    this.cool = 0;
+    const anchor = new THREE.Object3D();
+    anchor.position.set(0, 0.72, 0.42);
+    this.ch.root.add(anchor);
+    this.stack = new Stack(anchor, 12);
+    this.dead = false;
+    this.happy = 0;
+    shelf.queue.push(this);
+    G.ui.addBubble(this);
+  }
+  qIndex() {
+    return this.shelf.queue.indexOf(this);
+  }
+  update(dt) {
+    const sh = this.shelf;
+    this.cool -= dt;
+    if (this.state === 'in') {
+      if (walkTo(this, sh.x, SIDEWALK_Z, dt, 0.3, false)) this.state = 'queue';
+    } else if (this.state === 'queue') {
+      const k = this.qIndex();
+      const s = sh.spot(k);
+      const there = walkTo(this, s.x, s.z, dt, 0.12, false);
+      if (there) this.facing = angleLerp(this.facing, Math.PI, 1 - Math.exp(-10 * dt));
+      if (there && k === 0) this.state = 'shop';
+    } else if (this.state === 'shop') {
+      this.facing = angleLerp(this.facing, Math.PI, 1 - Math.exp(-10 * dt));
+      if (this.got < this.want && sh.pile.count > 0 && this.cool <= 0) {
+        const it = sh.pile.take();
+        this.stack.add(it.type, it.mesh, it.world);
+        this.got++;
+        this.cool = 0.28;
+        G.ui.bubbleDirty(this);
+      }
+      if (this.got >= this.want && this.cool <= 0) {
+        G.game.purchase(this);
+        this.state = 'out1';
+        this.happy = 1.4;
+        sh.queue.splice(sh.queue.indexOf(this), 1);
+        this.exitX = Math.random() < 0.5 ? -28 : 28;
+        this.outX = this.pos.x + (this.exitX > 0 ? 0.7 : -0.7);
+        G.ui.bubbleDirty(this);
+      }
+    } else if (this.state === 'out1') {
+      if (walkTo(this, this.outX, SIDEWALK_Z + 0.5, dt, 0.3, false)) this.state = 'out2';
+    } else if (this.state === 'out2') {
+      if (walkTo(this, this.exitX, SIDEWALK_Z + 0.5, dt, 0.5, false)) this.remove();
+    }
+    if (this.happy > 0) this.happy -= dt;
+    this.group.position.copy(this.pos);
+    this.group.rotation.y = this.facing;
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    animate(this.ch, this.anim, dt, sp, this.stack.count > 0, true);
+    const c = Math.cos(this.facing), s = Math.sin(this.facing);
+    this.stack.update(dt, (this.vel.x * c - this.vel.z * s) * 0.5, (this.vel.x * s + this.vel.z * c) * 0.5);
+    this.vel.multiplyScalar(0.5);
+  }
+  remove() {
+    this.dead = true;
+    this.stack.clear(releaseItem);
+    G.scene.remove(this.group);
+    disposeCharacter(this.ch);
+    G.ui.removeBubble(this);
+    const i = this.shelf.queue.indexOf(this);
+    if (i >= 0) this.shelf.queue.splice(i, 1);
+  }
+}
