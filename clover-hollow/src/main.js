@@ -134,10 +134,7 @@ async function start(hot) {
     if (window.claude && window.claude.hot && window.claude.hot.snapshot) {
       window.claude.hot.snapshot(() => ({ save: G.game.serialize() }));
     }
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) G.game.save();
-    });
-    window.addEventListener('pagehide', () => G.game.save());
+    setupLifecycle();
     let last = performance.now();
     const frame = (now) => {
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
@@ -157,6 +154,45 @@ async function start(hot) {
     console.error(err);
     $('loading').textContent = 'Sorry, the farm could not start on this device. Reloading the page may help.';
   }
+}
+
+// Pause and resume, shared by the browser tab and the Android app wrapper
+// (which calls window.cloverApp from its activity lifecycle and back button).
+function setupLifecycle() {
+  let paused = false;
+  const pause = () => {
+    if (paused) return;
+    paused = true;
+    G.game.save();
+    const ctx = G.audio.ctx;
+    if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+  };
+  const resume = () => {
+    if (!paused) return;
+    paused = false;
+    if (!G.started) return;
+    if (G.audio.ctx) G.audio.ctx.resume().catch(() => {});
+    const away = G.game.offlineEarnings();
+    if (away > 0) {
+      G.game.earn(away, G.player.pos.clone().setY(2.4), 'big');
+      G.ui.toast(`Your helpers earned ${fmt(away)} while you were away`, 'good');
+    }
+    G.game.save();
+  };
+  document.addEventListener('visibilitychange', () => (document.hidden ? pause() : resume()));
+  window.addEventListener('pagehide', () => G.game.save());
+  window.cloverApp = {
+    pause,
+    resume,
+    // Returns true when the game used the back press (closing a window).
+    back() {
+      if (G.ui.modalOpen) {
+        G.ui.closeModal();
+        return true;
+      }
+      return false;
+    },
+  };
 }
 
 function setupTitle() {
