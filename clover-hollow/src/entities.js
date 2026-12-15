@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { G } from './state.js';
 import * as M from './models.js';
 import { Pile, getItem, releaseItem } from './containers.js';
+import { waterSurface } from './nature.js';
 import { Builder, vmesh, rand, randi, pick, clamp, fmt, rrect, easeOutBack, lerp } from './util.js';
-import { PRODUCTS, FIELDS, SHELF_X, SHELF_COLORS, CONVERTERS, CASH_POS, REGISTER_POS, COOP, DOCK, UNLOCK } from './data.js';
+import { PRODUCTS, FIELDS, SHELF_X, SHELF_COLORS, CONVERTERS, CASH_POS, REGISTER_POS, COOP, DOCK, UNLOCK, APIARY } from './data.js';
 
 const _v = new THREE.Vector3();
 const PI = Math.PI;
@@ -538,6 +539,10 @@ export function padIcon(def) {
       return 'register';
     case 'decor':
       return def.decor;
+    case 'pet':
+      return 'dog';
+    case 'hive':
+      return 'hive';
   }
   return 'bill';
 }
@@ -718,6 +723,70 @@ export class Coop {
   }
 }
 
+// ---------------- Apiary (beehives + honey table) ----------------
+export class Apiary {
+  constructor(animate) {
+    this.group = new THREE.Group();
+    this.group.position.set(APIARY.x, 0, APIARY.z);
+    G.scene.add(this.group);
+    const hg = M.hiveGeo();
+    this.hives = [];
+    for (const [x, z, r] of [[-1.5, -0.5, 0.15], [0, -0.9, -0.05], [1.5, -0.5, -0.2]]) {
+      const h = vmesh(hg, true, true);
+      h.position.set(x, 0, z);
+      h.rotation.y = r;
+      this.group.add(h);
+      this.hives.push(h);
+      G.colliders.push({ c: [APIARY.x + x, APIARY.z + z, 0.55] });
+    }
+    const fb = new Builder();
+    for (let i = 0; i < 16; i++) M.flowerGeo(fb, rand(-2.2, 2.2), rand(0.4, 1.4), pick([0xef8fae, 0xf6cd45, 0xffffff, 0x9b8bd4]));
+    this.group.add(vmesh(fb.build(), true, true));
+    const table = vmesh(M.apiaryTableGeo(), true, true);
+    table.position.set(APIARY.tableX, 0, APIARY.tableZ);
+    G.scene.add(table);
+    this.table = table;
+    G.colliders.push({ box: [APIARY.tableX - 0.65, APIARY.tableZ - 0.48, APIARY.tableX + 0.65, APIARY.tableZ + 0.48] });
+    const holder = new THREE.Group();
+    holder.position.set(APIARY.tableX, 0, APIARY.tableZ);
+    G.scene.add(holder);
+    this.pile = new Pile(holder, new THREE.Vector3(0, 0.72, 0), { cols: 3, rows: 2, sx: 0.36, sz: 0.3, cap: 10 });
+    this.pos = { x: APIARY.tableX, z: APIARY.tableZ + 0.95 };
+    // a little cloud of bees around the hives
+    this.bees = new THREE.InstancedMesh(M.beeGeo(), M.MAT.vc, 14);
+    this.bees.frustumCulled = false;
+    this.group.add(this.bees);
+    this.beeData = Array.from({ length: 14 }, (_, i) => ({ h: i % 3, a: rand(0, PI * 2), r: rand(0.5, 1.2), s: rand(1.2, 2.4) * (Math.random() < 0.5 ? -1 : 1), y: rand(0.7, 1.6) }));
+    this.makeT = 3;
+    if (animate) {
+      popIn(this.group);
+      popIn(table, 0.2);
+    }
+  }
+  update(dt) {
+    this.pile.update(dt);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(1, 1, 1);
+    this.beeData.forEach((b, i) => {
+      b.a += b.s * dt;
+      const hv = this.hives[b.h].position;
+      _v.set(hv.x + Math.cos(b.a) * b.r, b.y + Math.sin(G.time * 3 + i) * 0.15, hv.z + Math.sin(b.a) * b.r * 0.8);
+      q.setFromEuler(e.set(0, -b.a + (b.s > 0 ? 0 : PI), 0));
+      m.compose(_v, q, s);
+      this.bees.setMatrixAt(i, m);
+    });
+    this.bees.instanceMatrix.needsUpdate = true;
+    this.makeT -= dt;
+    if (this.makeT <= 0) {
+      this.makeT = 6 * growMul();
+      if (this.pile.count < this.pile.cap) {
+        const hive = pick(this.hives);
+        const from = hive.getWorldPosition(new THREE.Vector3()).setY(1.3);
+        this.pile.add('honey', getItem('honey'), from, 0.8);
+      }
+    }
+  }
+}
+
 // ---------------- Decorations ----------------
 export class Decor {
   constructor(def, animate) {
@@ -729,10 +798,12 @@ export class Decor {
       this.group.add(vmesh(M.flowersDecorGeo(), true, true));
     } else if (this.kind === 'fountain') {
       this.group.add(vmesh(M.fountainGeo(), true, true));
+      this.group.add(waterSurface(1.17, 0.497), waterSurface(0.47, 1.587));
       G.colliders.push({ c: [def.pad[0], def.pad[1], 1.5] });
       this.dropT = 0;
     } else if (this.kind === 'pond') {
       this.group.add(vmesh(M.pondGeo(), false, true));
+      this.group.add(waterSurface(2.82, 0.142, 1.3, 36));
       this.ducks = [];
       const dg = M.duckGeo();
       for (let i = 0; i < 3; i++) {

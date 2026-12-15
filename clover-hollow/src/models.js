@@ -90,6 +90,13 @@ const ITEM_BUILD = {
     b.cyl(0.11, 0.11, 0.42, 8, 0xd99a55, 0, 0.1, 0, 0, 0, PI / 2, 0.75, 1, 1);
     for (const x of [-0.12, 0, 0.12]) b.box(0.03, 0.02, 0.16, 0xf3d29a, x, 0.185, 0, 0, 0.5, 0);
   },
+  honey(b) {
+    b.cyl(0.12, 0.11, 0.22, 9, 0xf0a23a, 0, 0.11, 0);
+    b.cyl(0.124, 0.124, 0.08, 9, 0xfbf1d8, 0, 0.12, 0);
+    b.cyl(0.09, 0.12, 0.04, 9, 0xf0a23a, 0, 0.24, 0);
+    b.cyl(0.13, 0.12, 0.05, 8, 0xe2453c, 0, 0.27, 0);
+    b.cyl(0.07, 0.07, 0.02, 8, 0xfbf1d8, 0, 0.3, 0);
+  },
   juice(b) {
     b.cyl(0.1, 0.1, 0.24, 8, 0xf2b134, 0, 0.12, 0);
     b.cyl(0.04, 0.1, 0.06, 8, 0xf2b134, 0, 0.27, 0);
@@ -496,6 +503,114 @@ export function nestGeo() {
   b.box(1.3, 0.22, 1.0, C.woodDark, 0, 0.11, 0);
   b.box(1.2, 0.08, 0.9, 0xe9c46a, 0, 0.24, 0);
   for (let i = 0; i < 10; i++) b.box(0.3, 0.03, 0.04, 0xf6d785, rand(-0.5, 0.5), 0.29, rand(-0.35, 0.35), 0, rand(0, PI), 0);
+  return b.build();
+}
+
+// A shiba-like farm dog facing +z. Legs, head and tail are separate for animation.
+export function buildDog() {
+  const fur = 0xd98b45, cream = 0xf8e7c9, dark = 0x3a3330;
+  const group = new THREE.Group();
+  const root = new THREE.Group();
+  group.add(root);
+  const body = new Builder();
+  body.box(0.4, 0.34, 0.7, fur, 0, 0.5, 0);
+  body.box(0.34, 0.1, 0.56, cream, 0, 0.34, 0.03);
+  body.box(0.42, 0.07, 0.12, 0xe2453c, 0, 0.68, 0.3);
+  body.ball(0.05, 0, 0xf6cd45, 0, 0.62, 0.37);
+  const bodyM = vmesh(body.build(), true, false);
+  root.add(bodyM);
+  const head = new THREE.Group();
+  head.position.set(0, 0.78, 0.4);
+  const h = new Builder();
+  h.box(0.38, 0.34, 0.36, fur, 0, 0, 0);
+  h.box(0.22, 0.15, 0.2, cream, 0, -0.07, 0.24);
+  h.box(0.08, 0.06, 0.05, dark, 0, -0.02, 0.35);
+  h.box(0.24, 0.08, 0.04, cream, 0, -0.12, 0.17);
+  for (const s of [-1, 1]) {
+    h.cone(0.09, 0.2, 4, fur, s * 0.12, 0.24, -0.04, 0, PI / 4, s * -0.2);
+    h.cone(0.05, 0.12, 4, cream, s * 0.12, 0.23, -0.0, 0, PI / 4, s * -0.2);
+    h.box(0.05, 0.06, 0.03, dark, s * 0.1, 0.05, 0.18);
+  }
+  head.add(vmesh(h.build(), true, false));
+  root.add(head);
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.62, -0.34);
+  const t = new Builder();
+  t.torus(0.11, 0.055, 5, 9, fur, 0, 0.1, -0.02, 0, PI / 2, 0);
+  t.ball(0.06, 0, cream, 0, 0.18, 0.06);
+  tail.add(vmesh(t.build(), true, false));
+  root.add(tail);
+  const legGeo = new Builder();
+  legGeo.box(0.12, 0.36, 0.12, fur, 0, -0.18, 0);
+  legGeo.box(0.13, 0.07, 0.15, cream, 0, -0.34, 0.02);
+  const lg = legGeo.build();
+  const legs = [];
+  for (const [x, z] of [[-0.12, 0.24], [0.12, 0.24], [-0.12, -0.24], [0.12, -0.24]]) {
+    const leg = new THREE.Group();
+    leg.position.set(x, 0.38, z);
+    leg.add(vmesh(lg, true, false));
+    root.add(leg);
+    legs.push(leg);
+  }
+  return { group, root, body: bodyM, head, tail, legs };
+}
+
+export function kennelGeo() {
+  const b = new Builder();
+  b.box(1.1, 0.75, 1.0, 0xc8664a, 0, 0.375, 0);
+  b.box(1.16, 0.06, 1.06, C.woodDark, 0, 0.03, 0);
+  b.cyl(0.62, 0.62, 1.2, 3, 0x7d5a44, 0, 0.94, 0, -PI / 2, 0, -PI / 2, 1, 1, 0.5);
+  b.box(0.42, 0.5, 0.04, 0x3a3330, 0, 0.27, 0.5);
+  b.cyl(0.21, 0.21, 0.04, 10, 0x3a3330, 0, 0.52, 0.5, PI / 2, 0, 0);
+  b.box(0.36, 0.12, 0.03, C.cream, 0, 0.92, 0.53);
+  b.cyl(0.2, 0.16, 0.1, 10, 0x4f8fd8, 0.75, 0.05, 0.45);
+  b.cyl(0.16, 0.16, 0.02, 10, 0xc98a4b, 0.75, 0.1, 0.45);
+  return b.build();
+}
+
+export function hiveGeo() {
+  const b = new Builder();
+  for (const [x, z] of [[-0.32, -0.25], [0.32, -0.25], [-0.32, 0.25], [0.32, 0.25]]) b.box(0.08, 0.32, 0.08, C.woodDark, x, 0.16, z);
+  b.box(0.85, 0.06, 0.75, C.woodDark, 0, 0.35, 0);
+  b.box(0.76, 0.36, 0.66, 0xf3e6cf, 0, 0.56, 0);
+  b.box(0.8, 0.05, 0.7, 0xe9c46a, 0, 0.76, 0);
+  b.box(0.76, 0.3, 0.66, 0xf3e6cf, 0, 0.93, 0);
+  b.box(0.9, 0.08, 0.8, 0xc8664a, 0, 1.12, 0);
+  b.box(0.3, 0.05, 0.04, 0x3a3330, 0, 0.42, 0.34);
+  return b.build();
+}
+
+export function apiaryTableGeo() {
+  const b = new Builder();
+  b.box(1.3, 0.08, 0.95, C.wood, 0, 0.62, 0);
+  for (const [x, z] of [[-0.55, -0.38], [0.55, -0.38], [-0.55, 0.38], [0.55, 0.38]]) b.box(0.08, 0.6, 0.08, C.woodDark, x, 0.3, z);
+  b.box(1.1, 0.04, 0.75, 0xe9c46a, 0, 0.68, 0);
+  return b.build();
+}
+
+export function beeGeo() {
+  const b = new Builder();
+  b.ball(0.06, 0, 0xf6cd45, 0, 0, 0, 1, 0.85, 1.25);
+  b.box(0.125, 0.03, 0.03, 0x3a3330, 0, 0.02, 0.01);
+  b.box(0.06, 0.012, 0.07, 0xffffff, 0.05, 0.05, 0, 0, 0, 0.4);
+  b.box(0.06, 0.012, 0.07, 0xffffff, -0.05, 0.05, 0, 0, 0, -0.4);
+  return b.build();
+}
+
+// A four-leaf clover lying flat (leaves in the XZ plane), with a short stem underneath.
+export function cloverGeo() {
+  const b = new Builder();
+  b.cyl(0.03, 0.035, 0.36, 5, 0x3f9a48, 0, -0.18, 0);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * PI * 2 + PI / 4;
+    const cx = Math.cos(a), sz = Math.sin(a);
+    const col = i % 2 ? 0x3fae4c : 0x55c45a;
+    b.ball(0.15, 1, col, cx * 0.21 - sz * 0.1, 0, sz * 0.21 + cx * 0.1, 1, 0.3, 1);
+    b.ball(0.15, 1, col, cx * 0.21 + sz * 0.1, 0, sz * 0.21 - cx * 0.1, 1, 0.3, 1);
+    b.ball(0.11, 1, col, cx * 0.11, 0, sz * 0.11, 1, 0.3, 1);
+    b.ball(0.05, 0, 0xc9f0a8, cx * 0.17, 0.035, sz * 0.17, 1, 0.3, 1);
+  }
+  b.ball(0.05, 1, 0x3f9a48, 0, 0.02, 0);
   return b.build();
 }
 

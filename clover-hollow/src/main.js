@@ -1,14 +1,15 @@
 // Boot: renderer, icons, world, game loop and title screen.
 import * as THREE from 'three';
 import { G } from './state.js';
-import { createRenderer, createScene, buildTerrain, buildScenery, updateCamera } from './world.js';
+import { createRenderer, createScene, buildTerrain, buildScenery, updateCamera, free } from './world.js';
+import { enhance, buildGrass, buildBirds, U } from './nature.js';
 import { FX } from './fx.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
 import { Game, loadSave } from './game.js';
 import * as M from './models.js';
 import { Builder, vmesh, fmt } from './util.js';
-import { PRODUCTS } from './data.js';
+import { PRODUCTS, UNLOCKS } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -43,6 +44,8 @@ function iconBuilders() {
 }
 
 function renderIcons(renderer) {
+  const cloud = U.uCloud.value;
+  U.uCloud.value = 0;
   renderer.setPixelRatio(1);
   renderer.setSize(128, 128, false);
   const add = (key, obj, yaw, pitch, fill) => {
@@ -73,6 +76,17 @@ function renderIcons(renderer) {
   bl.position.set(0, 4.7, 1.4);
   wm.add(bl);
   add('windmill', wm, -0.4, 0.3, 0.95);
+  const clover = vmesh(M.cloverGeo());
+  clover.rotation.x = 0.9;
+  add('clover', clover, 0, 0.2, 1.0);
+  add('dog', M.buildDog().group, 0.7, 0.3, 0.95);
+  const hives = new THREE.Group();
+  for (const [x, z] of [[-0.55, 0], [0.55, 0.15]]) {
+    const h = vmesh(M.hiveGeo());
+    h.position.set(x, 0, z);
+    hives.add(h);
+  }
+  add('hive', hives, -0.4, 0.4, 0.95);
   const ib = iconBuilders();
   add('up_cap', vmesh(ib.basket.build()), -0.5, 0.6, 0.95);
   add('up_speed', vmesh(ib.boot.build()), -1.2, 0.35, 0.95);
@@ -81,6 +95,7 @@ function renderIcons(renderer) {
   add('up_shelf', vmesh(ib.crate.build()), -0.5, 0.6, 0.95);
   add('up_helper', M.buildCharacter({ hat: 'cap', hatColor: 0xe9c46a, shirt: 0xe9c46a, pants: 0x6b705c }).group, 0.4, 0.2, 0.95);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  U.uCloud.value = cloud;
 }
 
 function resize() {
@@ -121,12 +136,16 @@ async function start(hot) {
     renderIcons(G.renderer);
     $('cashIcon').src = G.iconURL.bill;
     $('btnUpIcon').src = G.iconURL.up_cap;
+    $('luckIcon').src = G.iconURL.clover;
     G.fx = new FX(G.scene);
     G.ui = new UI();
     G.game = new Game();
     G.dayT = 0.08;
+    enhance(M.MAT.vc);
     buildTerrain(G.scene);
     buildScenery(G.scene);
+    buildGrass(G.scene, (x, z) => free(x, z, 0.25), UNLOCKS.filter((d) => d.pad).map((d) => [d.pad[0], d.pad[1], 1.35]));
+    buildBirds(G.scene);
     G.game.build();
     resize();
     window.addEventListener('resize', resize);

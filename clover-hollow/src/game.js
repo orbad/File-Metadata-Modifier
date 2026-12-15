@@ -1,16 +1,18 @@
 // Game rules: interactions, economy, quests, unlocks, saving.
 import * as THREE from 'three';
 import { G } from './state.js';
-import { Field, Shelf, Converter, CashPile, Pad, Truck, Coop, Decor, padIcon, updatePops, popIn } from './entities.js';
-import { Player, Helper, Customer } from './actors.js';
+import { Field, Shelf, Converter, CashPile, Pad, Truck, Coop, Decor, Apiary, padIcon, updatePops, popIn } from './entities.js';
+import { Player, Helper, Customer, Dog } from './actors.js';
+import { Clovers, luckMul } from './clover.js';
 import { getItem, releaseItem } from './containers.js';
 import { buildCharacter } from './models.js';
 import * as M from './models.js';
 import { rand, randi, pick, clamp, fmt, vmesh, Builder } from './util.js';
 import { updateSky, updateCamera, updateAmbient } from './world.js';
+import { updateNature } from './nature.js';
 import {
   PRODUCTS, FIELDS, SHELF_X, CONVERTERS, CASH_POS, COMPOST_POS, COOP, DOCK, UNLOCKS, UNLOCK, QUESTS, UPGRADES,
-  upgradeCost, xpForLevel, REGISTER_POS,
+  upgradeCost, xpForLevel, REGISTER_POS, APIARY, FESTIVAL,
 } from './data.js';
 
 const KEY = 'cloverHollow.save.v1';
@@ -59,6 +61,8 @@ export class Game {
     this.rainT = rand(150, 260);
     this.nearSpawn = 2;
     this.rainLeft = 0;
+    this.festT = rand(...FESTIVAL.first);
+    this.festLeft = 0;
     G.rainK = 0;
     G.popping = [];
   }
@@ -70,12 +74,14 @@ export class Game {
     G.fields.carrot = new Field('carrot', false);
     G.shelves.carrot = new Shelf('carrot', false);
     G.player = new Player();
+    G.clovers = new Clovers();
     for (const def of UNLOCKS) if (S.unlocked[def.id]) this.applyUnlock(def, false);
     for (const def of UNLOCKS) if (!S.unlocked[def.id]) this.wildPatch(def);
     this.restoreWorld();
     this.buildGuides();
     this.refreshPads();
     this.startQuest(false);
+    G.ui.setLuck(false);
     G.ui.shownCash = S.cash;
     updateCamera(0, G.player.pos, true);
   }
@@ -125,6 +131,8 @@ export class Game {
       cx = CONVERTERS[def.conv].x; cz = CONVERTERS[def.conv].z + 0.4; hw = 2.6; hd = 1.9;
     } else if (def.kind === 'coop') {
       cx = COOP.x; cz = COOP.z; hw = 3.2; hd = 2.6;
+    } else if (def.kind === 'hive') {
+      cx = APIARY.x; cz = APIARY.z - 0.3; hw = 2.5; hd = 1.5;
     } else if (def.kind === 'decor') {
       cx = def.pad[0]; cz = def.pad[1]; hw = def.decor === 'pond' ? 3.4 : 2.2; hd = def.decor === 'pond' ? 2.6 : 2.0;
     } else return;
@@ -186,6 +194,12 @@ export class Game {
       case 'coop':
         G.coop = new Coop(animate);
         break;
+      case 'hive':
+        G.apiary = new Apiary(animate);
+        break;
+      case 'pet':
+        G.dog = new Dog(animate);
+        break;
       case 'cashier': {
         const ch = buildCharacter({ shirt: 0xe76f51, pants: 0x355070, hat: 'cap', hatColor: 0xe76f51, skin: M.SKINS[2], hair: M.HAIRS[0], apron: true });
         ch.group.position.set(REGISTER_POS.x - 0.55, 0, REGISTER_POS.z - 0.85);
@@ -229,7 +243,7 @@ export class Game {
 
   // ---------- economy ----------
   priceMul() {
-    return 1 + 0.1 * (G.S.up.price || 0);
+    return (1 + 0.1 * (G.S.up.price || 0)) * luckMul();
   }
   charm() {
     let c = 0;
@@ -260,7 +274,8 @@ export class Game {
   }
   purchase(c) {
     const price = PRODUCTS[c.type].price;
-    const amount = Math.max(1, Math.round(c.want * price * this.priceMul() * (1 + this.charm() * 0.05)));
+    const fest = this.festLeft > 0 ? FESTIVAL.pay : 1;
+    const amount = Math.max(1, Math.round(c.want * price * this.priceMul() * (1 + this.charm() * 0.05) * fest));
     const from = _v.set(c.pos.x, 1.6, c.pos.z).clone();
     G.cash.add(amount, from);
     const S = G.S;
@@ -332,6 +347,7 @@ export class Game {
       if (d.kind === 'shelf') return `Open a ${n}`;
       if (d.kind === 'expand') return `Make the ${d.type} field bigger`;
       if (d.kind === 'field') return `Unlock the ${n}`;
+      if (d.kind === 'pet') return 'Adopt a farm dog';
       return `Build the ${n}`;
     }
     if (q.t === 'truck') return q.n > 1 ? `Fill ${q.n} truck orders` : 'Fill a truck order';
@@ -411,6 +427,7 @@ export class Game {
       }
     }
     if (type === 'egg' && G.coop) return { x: COOP.nestX, z: COOP.nestZ, h: 1.6 };
+    if (type === 'honey' && G.apiary) return { x: APIARY.tableX, z: APIARY.tableZ, h: 1.9 };
     return null;
   }
   findTarget() {
@@ -564,6 +581,13 @@ export class Game {
       this.xferT = step;
       return;
     }
+    if (G.apiary && d2(pos, APIARY.tableX, APIARY.tableZ) < 1.6 * 1.6 && G.apiary.pile.count && !st.full) {
+      const it = G.apiary.pile.take();
+      st.add(it.type, it.mesh, it.world);
+      G.audio.pop();
+      this.xferT = step;
+      return;
+    }
     // truck
     const T = G.truck;
     if (T && T.state === 'waiting' && d2(pos, DOCK.dropX, DOCK.dropZ) < 2.0 * 2.0) {
@@ -601,8 +625,9 @@ export class Game {
     if (this.spawnT > 0) return;
     const shelves = Object.values(G.shelves);
     const n = shelves.length;
-    this.spawnT = Math.max(0.65, 4.2 - 0.45 * n) * (1 - 0.05 * this.charm()) * rand(0.7, 1.3);
-    if (G.customers.length >= 4 + n * 3) return;
+    const fest = this.festLeft > 0;
+    this.spawnT = Math.max(0.65, 4.2 - 0.45 * n) * (1 - 0.05 * this.charm()) * rand(0.7, 1.3) * (fest ? 0.45 : 1);
+    if (G.customers.length >= 4 + n * 3 + (fest ? 8 : 0)) return;
     let total = 0;
     const w = shelves.map((s) => {
       const q = s.queue.length;
@@ -637,9 +662,13 @@ export class Game {
     for (const k in G.shelves) G.shelves[k].update(dt);
     for (const k in G.convs) G.convs[k].update(dt);
     if (G.coop) G.coop.update(dt);
+    if (G.apiary) G.apiary.update(dt);
     if (G.truck) G.truck.update(dt);
     for (const k in G.decor) G.decor[k].update(dt);
     for (const h of G.helpers) h.update(dt);
+    if (G.dog) G.dog.update(dt);
+    G.clovers.update(dt);
+    this.updateFestival(dt);
     this.spawnCustomers(dt);
     for (const c of G.customers) c.update(dt);
     G.customers = G.customers.filter((c) => !c.dead);
@@ -654,6 +683,7 @@ export class Game {
     this.updateGuides(dt);
     updateSky(dt);
     updateAmbient(dt);
+    updateNature(dt);
     updateCamera(dt, G.player.pos);
     G.fx.update(dt);
     this.saveT -= dt;
@@ -661,6 +691,84 @@ export class Game {
       this.saveT = 6;
       this.save();
     }
+  }
+
+  // ---------- market days ----------
+  updateFestival(dt) {
+    if (!G.started) return;
+    if (this.festLeft > 0) {
+      this.festLeft -= dt;
+      this.festK = Math.min(1, (this.festK || 0) + dt * 1.5);
+      this.festPopT = (this.festPopT || 0) - dt;
+      if (this.festPopT <= 0) {
+        this.festPopT = rand(1.2, 2.4);
+        const sh = pick(Object.values(G.shelves));
+        if (sh) G.fx.confetti(_v.set(sh.x + rand(-0.6, 0.6), 2.2, rand(0.6, 1.6)), 16);
+      }
+      G.ui.setFestival(true, Math.max(0, this.festLeft / FESTIVAL.length), Math.max(0, this.festLeft));
+      if (this.festLeft <= 0) {
+        this.festT = rand(...FESTIVAL.every);
+        G.ui.setFestival(false);
+        G.ui.toast('Market day is over. See you next time!');
+      }
+    } else {
+      this.festK = Math.max(0, (this.festK || 0) - dt * 0.8);
+      if (Object.keys(G.shelves).length >= 3 && !G.ui.modalOpen) this.festT -= dt;
+      if (this.festT <= 0) {
+        this.festLeft = FESTIVAL.length;
+        this.spawnT = 0;
+        G.S.stats.festivals = (G.S.stats.festivals || 0) + 1;
+        G.ui.toast(`Market day! Visitors pay ${Math.round((FESTIVAL.pay - 1) * 100)}% more`, 'good');
+        G.audio.fanfare();
+      }
+    }
+    this.updateBunting(dt);
+  }
+  updateBunting(dt) {
+    const k = this.festK || 0;
+    if (!this.bunting) {
+      if (k <= 0) return;
+      const flag = new THREE.BufferGeometry();
+      flag.setAttribute('position', new THREE.Float32BufferAttribute([-0.2, 0, 0, 0.2, 0, 0, 0, -0.42, 0], 3));
+      flag.computeVertexNormals();
+      const N = 46;
+      const mesh = new THREE.InstancedMesh(flag, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), N);
+      const cols = [0xff6b6b, 0xffd23f, 0x4ecdc4, 0x9b8bd4, 0xff9f43, 0x7bd389];
+      const c = new THREE.Color();
+      for (let i = 0; i < N; i++) mesh.setColorAt(i, c.set(cols[i % cols.length]));
+      mesh.frustumCulled = false;
+      const b = new Builder();
+      const pts = [];
+      for (let i = 0; i <= 48; i++) {
+        const u = i / 48;
+        const x = -12 + 24 * u;
+        pts.push([x, 2.3 - Math.sin(u * Math.PI) * 0.75]);
+      }
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+        const len = Math.hypot(x2 - x1, y2 - y1);
+        b.box(len, 0.025, 0.025, 0xf7f4ec, (x1 + x2) / 2, (y1 + y2) / 2, 4.5, 0, 0, Math.atan2(y2 - y1, x2 - x1));
+      }
+      const rope = vmesh(b.build(), false, false);
+      const group = new THREE.Group();
+      group.add(mesh, rope);
+      G.scene.add(group);
+      this.bunting = { group, mesh, N, m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), s: new THREE.Vector3(), p: new THREE.Vector3() };
+    }
+    const B = this.bunting;
+    B.group.visible = k > 0.001;
+    if (!B.group.visible) return;
+    for (let i = 0; i < B.N; i++) {
+      const u = (i + 0.5) / B.N;
+      const x = -12 + 24 * u;
+      const y = 2.3 - Math.sin(u * Math.PI) * 0.75;
+      B.p.set(x, y + (1 - k) * 0.4, 4.5);
+      B.q.setFromEuler(B.e.set(Math.sin(G.time * 4 + i * 0.9) * 0.3, 0, 0));
+      B.s.setScalar(Math.max(0.001, k));
+      B.m.compose(B.p, B.q, B.s);
+      B.mesh.setMatrixAt(i, B.m);
+    }
+    B.mesh.instanceMatrix.needsUpdate = true;
   }
 
   updateCashier(dt) {
@@ -693,7 +801,10 @@ export class Game {
     if (this.rainLeft > 0) {
       this.rainLeft -= dt;
       G.rainK = Math.min(1, G.rainK + dt * 0.25);
-      if (this.rainLeft <= 0) G.ui.toast('The sun is back');
+      if (this.rainLeft <= 0) {
+        G.ui.toast('The sun is back');
+        G.clovers.afterRain();
+      }
     } else {
       G.rainK = Math.max(0, G.rainK - dt * 0.25);
       this.rainT -= dt;
@@ -734,7 +845,7 @@ export class Game {
     for (const k in G.shelves) world.shelves[k] = G.shelves[k].pile.count;
     for (const k in G.convs) world.convs[k] = [G.convs[k].in.count, G.convs[k].out.count + (G.convs[k].busy ? 1 : 0)];
     if (G.coop) world.nest = G.coop.nest.count;
-    if (G.cash) world.pile = Math.round(G.cash.amount);
+    if (G.cash) world.pile = Math.round(G.cash.amount + (G.dog ? G.dog.carry : 0));
     if (G.player) world.stack = G.player.stack.types();
     S.world = world;
     S.t = Date.now();

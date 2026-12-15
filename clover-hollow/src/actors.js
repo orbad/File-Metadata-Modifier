@@ -1,11 +1,12 @@
 // Player, farmhands and visiting shoppers.
 import * as THREE from 'three';
 import { G } from './state.js';
-import { buildCharacter, disposeCharacter, SKINS, HAIRS, SHIRTS, PANTS } from './models.js';
+import { buildCharacter, disposeCharacter, SKINS, HAIRS, SHIRTS, PANTS, buildDog, kennelGeo } from './models.js';
 import { Stack, getItem, releaseItem } from './containers.js';
 import { collide } from './world.js';
-import { angleLerp, clamp, rand, randi, pick, damp } from './util.js';
-import { PRODUCTS, SIDEWALK_Z, COOP } from './data.js';
+import { popIn } from './entities.js';
+import { angleLerp, clamp, rand, randi, pick, damp, vmesh } from './util.js';
+import { PRODUCTS, SIDEWALK_Z, COOP, KENNEL, CASH_POS } from './data.js';
 
 const _v = new THREE.Vector3();
 
@@ -80,6 +81,13 @@ export class Player {
     this.group.position.copy(this.pos);
     this.group.rotation.y = this.facing;
     animate(this.ch, this.anim, dt, sp, this.stack.count > 0);
+    if (sp > 2.2) {
+      this.dustT = (this.dustT || 0) - dt;
+      if (this.dustT <= 0) {
+        this.dustT = 0.15;
+        G.fx.dust(this.pos);
+      }
+    }
     // velocity in local space for stack sway
     const c = Math.cos(this.facing), s = Math.sin(this.facing);
     const lx = this.vel.x * c - this.vel.z * s;
@@ -113,6 +121,10 @@ function resolve(name) {
   if (kind === 'nest') {
     const c = G.coop;
     return c && { kind: 'pile', pile: c.nest, type: 'egg', x: COOP.nestX - 0.2, z: COOP.nestZ + 1.0 };
+  }
+  if (kind === 'hive') {
+    const a = G.apiary;
+    return a && { kind: 'pile', pile: a.pile, type: 'honey', x: a.pos.x, z: a.pos.z };
   }
   return null;
 }
@@ -334,5 +346,162 @@ export class Customer {
     G.ui.removeBubble(this);
     const i = this.shelf.queue.indexOf(this);
     if (i >= 0) this.shelf.queue.splice(i, 1);
+  }
+}
+
+// ---------------- Farm dog ----------------
+// Trots after the farmer, fetches cash from the register and sniffs out lucky clovers.
+const PI = Math.PI;
+
+export class Dog {
+  constructor(animate) {
+    this.m = buildDog();
+    this.group = this.m.group;
+    G.scene.add(this.group);
+    const kennel = vmesh(kennelGeo(), true, true);
+    kennel.position.set(KENNEL.x, 0, KENNEL.z);
+    kennel.rotation.y = 0.35;
+    G.scene.add(kennel);
+    this.kennel = kennel;
+    G.colliders.push({ c: [KENNEL.x, KENNEL.z, 0.65] });
+    this.pos = new THREE.Vector3(KENNEL.x + 0.9, 0, KENNEL.z + 1.0);
+    this.vel = new THREE.Vector3();
+    this.facing = 0;
+    this.speed = 6;
+    this.state = 'follow';
+    this.cool = 5;
+    this.carry = 0;
+    this.idle = 0;
+    this.phase = 0;
+    this.wag = 0;
+    this.barkT = 0;
+    this.bill = null;
+    if (animate) {
+      popIn(this.group);
+      popIn(kennel, 0.15);
+    }
+  }
+  mouth() {
+    return this.m.head.localToWorld(_v.set(0, -0.05, 0.36));
+  }
+  setState(s) {
+    this.state = s;
+    this.t = 0;
+  }
+  update(dt) {
+    const P = G.player.pos;
+    const before = this.pos.clone();
+    this.t = (this.t || 0) + dt;
+    this.cool -= dt;
+    let target = null, tol = 0.25, excited = false;
+    if (this.state === 'follow') {
+      const dx = P.x - this.pos.x, dz = P.z - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 1.9) target = { x: P.x - (dx / d) * 1.4, z: P.z - (dz / d) * 1.4 };
+      this.speed = clamp(2.5 + d * 1.3, 3, 9);
+      if (this.cool <= 0 && G.started) {
+        this.cool = 1.5;
+        const toCash = Math.hypot(P.x - CASH_POS.x, P.z - CASH_POS.z);
+        const clover = G.clovers && G.clovers.nearest(P.x, P.z, 26);
+        if (G.cash.amount >= 1 && toCash > 3.5 && !G.cashier) this.setState('fetch');
+        else if (clover && !clover.sniffed && Math.random() < 0.5) {
+          clover.sniffed = true;
+          this.clover = clover;
+          this.setState('sniff');
+          this.bark();
+        }
+      }
+    } else if (this.state === 'fetch') {
+      target = { x: CASH_POS.x + 0.6, z: CASH_POS.z + 0.7 };
+      this.speed = 7;
+      excited = true;
+      if (Math.hypot(target.x - this.pos.x, target.z - this.pos.z) < 0.35) {
+        const amount = G.cash.collect(() => this.mouth(), null);
+        if (amount > 0) {
+          this.carry += amount;
+          this.bill = G.fx.bill();
+          this.m.head.add(this.bill);
+          this.bill.position.set(0, -0.1, 0.36);
+          this.bill.rotation.set(0, PI / 2, 0);
+          this.setState('return');
+        } else this.setState('follow');
+      }
+      if (this.t > 15) this.setState('follow');
+    } else if (this.state === 'return') {
+      target = { x: P.x, z: P.z };
+      tol = 1.1;
+      this.speed = 7.5;
+      excited = true;
+      if (Math.hypot(P.x - this.pos.x, P.z - this.pos.z) < 1.15) {
+        G.game.earn(this.carry, _v.set(this.pos.x, 1.4, this.pos.z).clone(), 'big');
+        G.game.event('collect', null, 1);
+        G.audio.coin();
+        this.carry = 0;
+        if (this.bill) {
+          G.fx.freeBill(this.bill);
+          this.bill = null;
+        }
+        G.fx.burst(_v.set(this.pos.x, 1.0, this.pos.z), [0xff7aa2, 0xffb3c6], 4, 1.2, 2.4, 0.09, 0.8, 4);
+        this.cool = 6;
+        this.setState('follow');
+      }
+    } else if (this.state === 'sniff') {
+      const c = this.clover;
+      if (!c || c.gone || this.t > 16) {
+        this.clover = null;
+        this.cool = 8;
+        this.setState('follow');
+      } else {
+        target = { x: c.x + 0.55, z: c.z + 0.45 };
+        this.speed = 6.5;
+        excited = true;
+        if (Math.hypot(target.x - this.pos.x, target.z - this.pos.z) < 0.4) {
+          this.facing = angleLerp(this.facing, Math.atan2(c.x - this.pos.x, c.z - this.pos.z), 1 - Math.exp(-8 * dt));
+          this.barkT -= dt;
+          if (this.barkT <= 0) {
+            this.barkT = 1.8;
+            this.bark();
+          }
+        }
+      }
+    }
+    let moving = false;
+    if (target) moving = !walkTo(this, target.x, target.z, dt, tol);
+    else this.vel.set(0, 0, 0);
+    if (moving && Math.hypot(this.vel.x, this.vel.z) > 3) {
+      this.dustT = (this.dustT || 0) - dt;
+      if (this.dustT <= 0) {
+        this.dustT = 0.2;
+        G.fx.dust(this.pos);
+      }
+    }
+    this.idle = moving ? 0 : this.idle + dt;
+    // animation: trot, sit when idle, wag the tail
+    const m = this.m;
+    const sp = before.distanceTo(this.pos) / Math.max(dt, 1e-4);
+    this.amt = damp(this.amt || 0, moving ? 1 : 0, 10, dt);
+    this.phase += dt * (6 + sp * 2.2) * (moving ? 1 : 0);
+    const s = Math.sin(this.phase);
+    const sit = clamp((this.idle - 1.2) * 2, 0, 1) * (excited ? 0.6 : 1);
+    m.legs[0].rotation.x = s * 0.8 * this.amt - sit * 0.2;
+    m.legs[1].rotation.x = -s * 0.8 * this.amt - sit * 0.2;
+    m.legs[2].rotation.x = -s * 0.8 * this.amt - sit * 1.2;
+    m.legs[3].rotation.x = s * 0.8 * this.amt - sit * 1.2;
+    m.root.rotation.x = -sit * 0.38;
+    m.root.position.y = Math.abs(s) * 0.05 * this.amt - sit * 0.12;
+    m.root.position.z = -sit * 0.1;
+    this.wag += dt * (excited || this.state !== 'follow' ? 22 : 12);
+    m.tail.rotation.z = Math.sin(this.wag) * 0.5;
+    m.head.rotation.x = Math.sin(G.time * 1.3) * 0.06 + sit * 0.2 + (this.barking > 0 ? -0.25 : 0);
+    m.head.rotation.y = !moving && this.state === 'follow' ? Math.sin(G.time * 0.6) * 0.35 : 0;
+    this.barking = Math.max(0, (this.barking || 0) - dt);
+    this.group.position.copy(this.pos);
+    this.group.rotation.y = this.facing;
+  }
+  bark() {
+    this.barking = 0.25;
+    const P = G.player.pos;
+    if (Math.hypot(P.x - this.pos.x, P.z - this.pos.z) < 14) G.audio.bark();
+    G.ui.floatText('Woof!', _v.set(this.pos.x, 1.6, this.pos.z), 'woof');
   }
 }

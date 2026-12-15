@@ -4,6 +4,7 @@ import { G } from './state.js';
 import { Builder, vmesh, rand, pick, clamp, damp, lerp } from './util.js';
 import * as M from './models.js';
 import { BOUNDS, FIELDS, COMPOST_POS } from './data.js';
+import { enhance } from './nature.js';
 
 export function createRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -48,7 +49,7 @@ const RESERVED = [];
 function reserve(x1, z1, x2, z2) {
   RESERVED.push([Math.min(x1, x2), Math.min(z1, z2), Math.max(x1, x2), Math.max(z1, z2)]);
 }
-function free(x, z, pad = 0.4) {
+export function free(x, z, pad = 0.4) {
   for (const r of RESERVED) if (x > r[0] - pad && x < r[2] + pad && z > r[1] - pad && z < r[3] + pad) return false;
   return true;
 }
@@ -70,7 +71,7 @@ export function buildTerrain(scene) {
     cols[i * 3 + 2] = tmp.b;
   }
   g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  const ground = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const ground = new THREE.Mesh(g, enhance(new THREE.MeshLambertMaterial({ vertexColors: true })));
   ground.receiveShadow = true;
   scene.add(ground);
 
@@ -92,9 +93,9 @@ export function buildTerrain(scene) {
   strip(13.6, -2.7, 13.6, -6.6, 1.8);
   strip(-40, 5.4, 40, 5.4, 1.6, 0xead2a0);
   // plaza in front of the stalls
-  b.box(24.4, 0.022, 5.0, 0xd9c7a0, 0, 0.011, 2.45);
-  b.box(24, 0.026, 4.6, 0xf2e4c4, 0, 0.013, 2.45);
-  reserve(-12, 0.2, 12, 4.8);
+  b.box(26.8, 0.022, 5.0, 0xd9c7a0, -1.2, 0.011, 2.45);
+  b.box(26.4, 0.026, 4.6, 0xf2e4c4, -1.2, 0.013, 2.45);
+  reserve(-14.4, 0.2, 12, 4.8);
   // road
   b.box(110, 0.02, 4.2, 0xb8ad96, 0, 0.01, 8.4);
   b.box(110, 0.022, 0.12, 0xa1967f, 0, 0.011, 6.35);
@@ -110,7 +111,9 @@ export function buildTerrain(scene) {
     const w = f.cols * f.sp, d = (f.rows + 1) * f.sp;
     reserve(f.cx - w / 2 - 0.6, f.cz - d / 2 - f.sp - 0.6, f.cx + w / 2 + 0.6, f.cz + d / 2 + 0.6);
   }
-  reserve(-11, -1.5, 11, 1.2); // stalls
+  reserve(-13.2, -1.5, 11, 1.2); // stalls
+  reserve(-13.6, -7.8, -11.4, -5.6); // kennel
+  reserve(-18.2, -20.6, -11.9, -16.4); // apiary and honey table
   reserve(-2.2, -27, 2.2, -5.5); // converters
   reserve(12.5, -14, 20, -5.8); // coop
   reserve(-19, -9, -13.8, -3.2); // house
@@ -127,8 +130,8 @@ export function buildScenery(scene) {
   M.fenceRun(b, -22, -32, 22, -32);
   M.fenceRun(b, -22, -32, -22, 4.3);
   M.fenceRun(b, 22, -32, 22, -1.5);
-  M.fenceRun(b, -22, 4.3, -12.6, 4.3);
-  G.colliders.push({ box: [-22.3, 4.05, -12.4, 4.55] });
+  M.fenceRun(b, -22, 4.3, -15, 4.3);
+  G.colliders.push({ box: [-22.3, 4.05, -14.8, 4.55] });
 
   // farmhouse
   const hg = M.houseGeo();
@@ -184,15 +187,15 @@ export function buildScenery(scene) {
     const x = rand(-21, 21), z = rand(-31, 4);
     if (!free(x, z)) continue;
     const r = Math.random();
-    if (r < 0.45) M.tuftGeo(b, x, z);
-    else if (r < 0.8) M.flowerGeo(b, x, z, pick([0xffffff, 0xf6cd45, 0xef8fae, 0x9b8bd4, 0xe76f51]));
+    if (r < 0.12) M.tuftGeo(b, x, z);
+    else if (r < 0.62) M.flowerGeo(b, x, z, pick([0xffffff, 0xf6cd45, 0xef8fae, 0x9b8bd4, 0xe76f51]));
     else if (r < 0.9) M.rockGeo(b, x, z, rand(0.4, 0.8));
   }
   for (let i = 0; i < 160; i++) {
     const x = rand(-45, 45), z = rand(-46, 22);
     if (Math.abs(x) < 22 && z > -32 && z < 4.5) continue;
     if (z > 4 && z < 11) continue;
-    if (Math.random() < 0.6) M.tuftGeo(b, x, z);
+    if (Math.random() < 0.25) M.tuftGeo(b, x, z);
     else M.flowerGeo(b, x, z, pick([0xffffff, 0xf6cd45, 0xef8fae]));
   }
 

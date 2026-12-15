@@ -151,6 +151,47 @@ export class Sound {
     [60, 64, 67].forEach((m) => this.note(mtof(m), t + 0.5, 1.6, 0.08, 'sine', this.sfx, 0.05, 0.6));
   }
 
+  // A sparkly rising chime for a lucky clover.
+  lucky() {
+    if (!this.ok() || !this.sfxOn) return;
+    const t = this.ctx.currentTime;
+    [79, 83, 86, 91, 95].forEach((m, i) => this.note(mtof(m), t + i * 0.055, 0.7, 0.09, 'sine', this.sfx, 0.003, 0.7));
+    this.note(mtof(98), t + 0.3, 1.1, 0.05, 'triangle', this.sfx, 0.01, 0.8);
+  }
+
+  // A soft, friendly "wuf wuf".
+  bark() {
+    if (!this.ok() || !this.sfxOn) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const s = t + i * 0.17;
+      const o = ctx.createOscillator();
+      const f = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(380 - i * 30, s);
+      o.frequency.exponentialRampToValueAtTime(200, s + 0.1);
+      f.type = 'lowpass';
+      f.frequency.value = 1100;
+      f.Q.value = 3;
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.linearRampToValueAtTime(0.07, s + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.12);
+      o.connect(f).connect(g).connect(this.sfx);
+      o.start(s);
+      o.stop(s + 0.14);
+    }
+  }
+
+  // Market day opens with a cheerful little fanfare.
+  fanfare() {
+    if (!this.ok() || !this.sfxOn) return;
+    const t = this.ctx.currentTime;
+    [67, 72, 76, 79, 76, 79, 84].forEach((m, i) => this.note(mtof(m), t + i * 0.11, i === 6 ? 1.1 : 0.3, 0.12, 'square', this.sfx, 0.004, 0.35));
+    [48, 55, 60].forEach((m) => this.note(mtof(m), t + 0.66, 1.4, 0.08, 'triangle', this.sfx, 0.02, 0.5));
+  }
+
   quest() {
     if (!this.ok() || !this.sfxOn) return;
     const t = this.ctx.currentTime;

@@ -80,6 +80,19 @@ export class FX {
     }
   }
 
+  // A small, low puff of dust kicked up by feet.
+  dust(pos, color = 0xf1e2bf) {
+    if (this.puffList.length >= 120) this.puffList.shift();
+    this.puffList.push({
+      p: new THREE.Vector3(pos.x + rand(-0.12, 0.12), 0.08, pos.z + rand(-0.12, 0.12)),
+      v: new THREE.Vector3(rand(-0.3, 0.3), rand(0.25, 0.5), rand(-0.3, 0.3)),
+      life: 0.45,
+      max: 0.45,
+      size: rand(0.13, 0.2),
+      c: color,
+    });
+  }
+
   // Fly a mesh along an arc. `to` is a Vector3 or a function returning one.
   fly(mesh, from, to, dur = 0.4, h = 1.2, onDone = null, shrink = false, spin = 0) {
     this.scene.add(mesh);

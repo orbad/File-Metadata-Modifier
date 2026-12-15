@@ -19,6 +19,7 @@
 html,body{height:100%;margin:0;overflow:hidden;background:#bfe8ff;color:var(--ink);font:600 16px/1.3 Fredoka,ui-rounded,system-ui,-apple-system,"Segoe UI",sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #touch{position:fixed;inset:0;touch-action:none}
+#vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse 120% 95% at 50% 46%,rgba(0,0,0,0) 58%,rgba(32,48,20,.2) 100%)}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
 button:focus-visible{outline:3px solid #2a6fdb;outline-offset:3px}
 img{max-width:100%}
@@ -77,6 +78,22 @@ body.intro #hud{opacity:0}
 .float.big{font-size:27px}
 .float.gold{color:#ffe066;text-shadow:0 2px 0 #9a6a00,0 0 8px rgba(120,80,0,.4);font-size:24px}
 .float.warn{color:#fff;text-shadow:0 2px 0 #b5442f;font-size:18px}
+.float.woof{color:#fff;text-shadow:0 2px 0 #a8642c;font-size:17px}
+#btnLuck{height:76px;gap:1px}
+#btnLuck img{width:36px;height:36px}
+#btnLuck span{font-weight:700;font-size:14px;line-height:1}
+#luckBar{display:block;width:44px;height:6px;border-radius:9px;background:#efe3cf;overflow:hidden;margin-top:3px}
+#luckBar b{display:block;height:100%;width:0;background:linear-gradient(90deg,#55c45a,#8be07a);border-radius:9px;transition:width .4s}
+#btnLuck.bump{animation:bump .5s cubic-bezier(.3,1.6,.5,1)}
+@keyframes bump{40%{transform:scale(1.2)}}
+#fest{position:fixed;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 6px);transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:linear-gradient(90deg,#ff7a59,#ffb347);color:#fff;border-radius:999px;padding:8px 16px;box-shadow:0 4px 0 rgba(150,60,20,.35);font-size:15px;pointer-events:none;animation:tin .4s cubic-bezier(.3,1.6,.5,1);white-space:nowrap}
+#fest b{font-size:17px}
+.luckBig{display:flex;align-items:center;gap:14px;margin:4px 0 10px}
+.luckBig img{width:72px;height:72px}
+.luckBig b{display:block;font-size:34px;line-height:1;color:var(--green-d)}
+.luckBig span{color:#8a6a50}
+#festBar{display:block;width:64px;height:7px;border-radius:9px;background:rgba(255,255,255,.35);overflow:hidden}
+#festBar b{display:block;height:100%;width:100%;background:#fff;border-radius:9px}
 
 /* ---------- joystick ---------- */
 #joy{position:fixed;left:0;top:0;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.18);border:3px solid rgba(255,255,255,.65);opacity:0;pointer-events:none;transition:opacity .15s}
@@ -93,7 +110,7 @@ body.intro #hud{opacity:0}
 .toast.good{background:var(--green-d)}
 .toast.out{opacity:0;transform:translateY(-10px)}
 @keyframes tin{from{opacity:0;transform:scale(.6)}}
-#levelUp{position:fixed;left:50%;top:34%;transform:translate(-50%,-50%) scale(.4);opacity:0;pointer-events:none;text-align:center;color:#fff;transition:transform .45s cubic-bezier(.3,1.6,.5,1),opacity .3s}
+#levelUp{position:fixed;left:50%;top:41%;transform:translate(-50%,-50%) scale(.4);opacity:0;pointer-events:none;text-align:center;color:#fff;transition:transform .45s cubic-bezier(.3,1.6,.5,1),opacity .3s}
 #levelUp.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 #levelUp .big{position:relative;width:104px;height:104px;margin:0 auto}
 #levelUp svg{width:104px;height:104px;filter:drop-shadow(0 5px 0 rgba(150,90,0,.35))}
@@ -156,6 +173,7 @@ body.intro #hud{opacity:0}
 </head>
 <body class="intro">
 <canvas id="c" aria-label="Your farm"></canvas>
+<div id="vig"></div>
 <div id="touch"></div>
 <div id="labels"></div>
 <div id="hud">
@@ -172,10 +190,12 @@ body.intro #hud{opacity:0}
     <div id="qReward"></div>
   </div>
   <div id="side">
+    <button class="sideBtn" id="btnLuck" aria-label="Lucky clovers" hidden><img id="luckIcon" alt=""><span id="luckText">0</span><i id="luckBar"><b></b></i></button>
     <button class="sideBtn" id="btnUp" aria-label="Tool shed upgrades"><img id="btnUpIcon" alt="">Tool shed</button>
     <button class="sideBtn" id="btnSet" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zm8.3 2.2-1.9-.3a6.7 6.7 0 0 0-.7-1.7l1.1-1.6a.9.9 0 0 0-.1-1.1l-1-1a.9.9 0 0 0-1.1-.1l-1.6 1.1a6.7 6.7 0 0 0-1.7-.7l-.3-1.9a.9.9 0 0 0-.9-.7h-1.4a.9.9 0 0 0-.9.7l-.3 1.9a6.7 6.7 0 0 0-1.7.7L6.3 5.1a.9.9 0 0 0-1.1.1l-1 1a.9.9 0 0 0-.1 1.1l1.1 1.6a6.7 6.7 0 0 0-.7 1.7l-1.9.3a.9.9 0 0 0-.7.9v1.4c0 .4.3.8.7.9l1.9.3c.2.6.4 1.2.7 1.7l-1.1 1.6a.9.9 0 0 0 .1 1.1l1 1c.3.3.8.4 1.1.1l1.6-1.1c.5.3 1.1.6 1.7.7l.3 1.9c.1.4.5.7.9.7h1.4c.4 0 .8-.3.9-.7l.3-1.9c.6-.2 1.2-.4 1.7-.7l1.6 1.1c.4.2.8.2 1.1-.1l1-1c.3-.3.4-.8.1-1.1l-1.1-1.6c.3-.5.6-1.1.7-1.7l1.9-.3c.4-.1.7-.5.7-.9v-1.4c0-.4-.3-.8-.7-.9z" fill="#8a6a50"/></svg>Settings</button>
   </div>
 </div>
+<div id="fest" hidden><b>Market day!</b><span id="festText"></span><i id="festBar"><b></b></i></div>
 <div id="joy"><div id="knob"></div></div>
 <div id="hint" hidden><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="4 4"/><circle cx="17" cy="17" r="7" fill="#ffd23f"/></svg><span>Drag anywhere to walk</span></div>
 <div id="toasts"></div>

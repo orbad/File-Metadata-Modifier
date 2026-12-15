@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { G } from './state.js';
 import { fmt, clamp } from './util.js';
-import { PRODUCTS, UPGRADES, upgradeCost, xpForLevel } from './data.js';
+import { PRODUCTS, UPGRADES, upgradeCost, xpForLevel, LUCK, FESTIVAL } from './data.js';
+import { luckSummary } from './clover.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -131,6 +132,11 @@ export class UI {
       G.audio.click();
       this.openUpgrades();
     });
+    $('btnLuck').addEventListener('click', () => {
+      G.audio.init();
+      G.audio.click();
+      this.openLuck();
+    });
     $('btnSet').addEventListener('click', () => {
       G.audio.init();
       G.audio.click();
@@ -200,6 +206,8 @@ export class UI {
         <div><b>${fmt(st.trucks || 0)}</b><span>truck orders</span></div>
         <div><b>${Object.keys(S.unlocked).length}</b><span>places built</span></div>
         <div><b>${mins}m</b><span>time on the farm</span></div>
+        <div><b>${S.clovers || 0}</b><span>lucky clovers</span></div>
+        <div><b>${st.festivals || 0}</b><span>market days</span></div>
       </div>
       <p class="hint">Move with a finger anywhere on the screen, or with WASD / arrow keys. Walk over crops to pick them, near stalls to stock them, and stand on a price tag to build.</p>
       <button class="danger" id="btnReset">Start a new farm</button>`;
@@ -225,6 +233,41 @@ export class UI {
       }
       G.game.reset();
     });
+  }
+
+  openLuck() {
+    this.modalKind = 'luck';
+    const L = luckSummary();
+    const next = L.next === null ? 'Your luck is as high as it goes.' : `Find ${L.next} more for the next lucky charm (+${Math.round(LUCK.bonus * 100)}% prices).`;
+    const html = `
+      <div class="luckBig"><img src="${G.iconURL.clover}" alt=""><div><b>${L.n}</b><span>lucky clovers found</span></div></div>
+      <p class="hint">Four-leaf clovers sprout in the grass now and then, and after rain. Walk over one to pick it.</p>
+      <p class="hint">Every ${LUCK.step} clovers make the whole market luckier. Right now everything sells for <b>${L.bonus}%</b> more.</p>
+      <p class="hint">${next}${G.dog ? ' Your dog barks when it finds one.' : ''}</p>`;
+    this.openModal('Lucky clovers', html);
+  }
+  setLuck(show, bump = false) {
+    const btn = $('btnLuck');
+    if (!show && !G.S.cloverSeen) return;
+    btn.hidden = false;
+    const L = luckSummary();
+    $('luckText').textContent = L.n;
+    btn.querySelector('#luckBar b').style.width = Math.round(L.prog * 100) + '%';
+    if (bump) {
+      btn.classList.remove('bump');
+      void btn.offsetWidth;
+      btn.classList.add('bump');
+    }
+  }
+  setFestival(on, k = 1, left = 0) {
+    const el = $('fest');
+    if (!on) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    $('festText').textContent = `prices +${Math.round((FESTIVAL.pay - 1) * 100)}% · ${Math.ceil(left)}s`;
+    el.querySelector('#festBar b').style.width = Math.round(k * 100) + '%';
   }
 
   // ---------- HUD ----------
@@ -301,7 +344,7 @@ export class UI {
     t.className = 'toast ' + kind;
     t.textContent = text;
     const box = $('toasts');
-    while (box.children.length >= 3) box.firstChild.remove();
+    while (box.children.length >= 2) box.firstChild.remove();
     box.appendChild(t);
     setTimeout(() => t.classList.add('out'), 2300);
     setTimeout(() => t.remove(), 2800);

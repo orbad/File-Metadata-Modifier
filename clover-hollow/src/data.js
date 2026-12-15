@@ -11,6 +11,7 @@ export const PRODUCTS = {
   apple: { name: 'Apple', plural: 'apples', price: 0, h: 0.24 },
   juice: { name: 'Apple juice', plural: 'juices', price: 22, h: 0.36 },
   pumpkin: { name: 'Pumpkin', plural: 'pumpkins', price: 30, h: 0.34 },
+  honey: { name: 'Honey', plural: 'honey jars', price: 26, h: 0.3 },
 };
 
 // Market stalls sit in a row at z = 0, with the cash register in the middle.
@@ -23,6 +24,7 @@ export const SHELF_X = {
   bread: 7.2,
   juice: -9.5,
   pumpkin: 9.5,
+  honey: -11.8,
 };
 export const SHELF_COLORS = {
   carrot: 0xf08a3c,
@@ -33,6 +35,7 @@ export const SHELF_COLORS = {
   bread: 0xc98a4b,
   juice: 0x8cc63f,
   pumpkin: 0xf29a2e,
+  honey: 0xf2b134,
 };
 
 export const FIELDS = {
@@ -54,6 +57,13 @@ export const CASH_POS = { x: 0, z: -1.7 };
 export const REGISTER_POS = { x: 0, z: 0 };
 export const COMPOST_POS = { x: -12.6, z: -2.4 };
 export const COOP = { x: 16.5, z: -11, nestX: 13.6, nestZ: -6.8 };
+export const KENNEL = { x: -12.6, z: -6.9 };
+export const APIARY = { x: -15.8, z: -18.3, tableX: -12.9, tableZ: -19.8 };
+
+// Lucky clovers: every `step` found raises all prices by `bonus`, up to `max` times.
+export const LUCK = { step: 5, bonus: 0.03, max: 12 };
+// Market days: visitors come more often and pay more for a while.
+export const FESTIVAL = { first: [150, 230], every: [270, 390], length: 45, pay: 1.3 };
 export const DOCK = { x: 15.5, z: 8.3, dropX: 15.5, dropZ: 6.0 };
 export const SIDEWALK_Z = 5.4;
 export const BOUNDS = { minX: -21, maxX: 21, minZ: -31, maxZ: 10.5 };
@@ -67,6 +77,7 @@ export const UNLOCKS = [
   { id: 'h_carrot', kind: 'helper', name: 'Carrot farmhand', cost: 80, req: ['s_tomato'], pad: [-6.2, -4.7],
     route: [['field:carrot', 'shelf:carrot']], look: 'farm', shirt: 0x5aa469 },
   { id: 'k_soup', kind: 'conv', conv: 'kitchen', name: 'Soup kitchen', cost: 150, req: ['s_tomato'] },
+  { id: 'dog', kind: 'pet', name: 'Farm dog', cost: 240, req: ['h_carrot'], pad: [-11.1, -5.25] },
   { id: 's_soup', kind: 'shelf', type: 'soup', name: 'Soup stall', cost: 100, req: ['k_soup'] },
   { id: 'd_flowers', kind: 'decor', decor: 'flowers', name: 'Flower garden', cost: 450, req: ['s_soup'], pad: [-14.5, -12.5], charm: 1 },
   { id: 'f_corn', kind: 'field', type: 'corn', name: 'Corn field', cost: 260, req: ['s_soup'] },
@@ -96,6 +107,10 @@ export const UNLOCKS = [
     route: [['field:wheat', 'in:oven'], ['out:oven', 'shelf:bread']], look: 'chef', shirt: 0xf4f1ea },
   { id: 'e_corn', kind: 'expand', type: 'corn', name: 'Bigger corn field', cost: 1500, req: ['h_corn', 's_juice'] },
   { id: 'd_pond', kind: 'decor', decor: 'pond', name: 'Duck pond', cost: 2600, req: ['s_juice'], pad: [16, -21], charm: 1 },
+  { id: 'hives', kind: 'hive', name: 'Beehives', cost: 2400, req: ['d_flowers', 's_juice'], pad: [APIARY.x + 1.4, APIARY.z + 1.9] },
+  { id: 's_honey', kind: 'shelf', type: 'honey', name: 'Honey stall', cost: 1900, req: ['hives'] },
+  { id: 'h_honey', kind: 'helper', name: 'Beekeeper', cost: 3000, req: ['s_honey'], pad: [APIARY.tableX - 0.2, APIARY.tableZ - 2.0],
+    route: [['hive', 'shelf:honey']], look: 'farm', shirt: 0xf6cd45 },
   { id: 'f_pumpkin', kind: 'field', type: 'pumpkin', name: 'Pumpkin patch', cost: 3200, req: ['s_juice'] },
   { id: 's_pumpkin', kind: 'shelf', type: 'pumpkin', name: 'Pumpkin stall', cost: 2400, req: ['f_pumpkin'] },
   { id: 'h_juice', kind: 'helper', name: 'Juicer', cost: 2900, req: ['s_pumpkin'], pad: [-2.4, -26.8],
@@ -141,6 +156,9 @@ export const QUESTS = [
   { t: 'unlock', id: 's_juice' },
   { t: 'unlock', id: 'f_pumpkin' },
   { t: 'unlock', id: 's_pumpkin' },
+  { t: 'unlock', id: 'hives', text: 'Set up beehives by the flower garden' },
+  { t: 'unlock', id: 's_honey' },
+  { t: 'sell', item: 'honey', n: 6, text: 'Sell 6 jars of honey' },
 ];
 
 export const UPGRADES = [
