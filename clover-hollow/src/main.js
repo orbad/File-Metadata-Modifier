@@ -90,7 +90,20 @@ function resize() {
   G.camera.updateProjectionMatrix();
 }
 
+function hasWebGL() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch (e) {
+    return false;
+  }
+}
+
 async function start(hot) {
+  if (!hasWebGL()) {
+    $('loading').textContent = 'Clover Hollow needs 3D graphics (WebGL), which this browser has turned off. Try another browser, or switch on hardware acceleration.';
+    return;
+  }
   try {
     const canvas = $('c');
     G.renderer = createRenderer(canvas);
@@ -142,7 +155,7 @@ async function start(hot) {
     window.__farm = G;
   } catch (err) {
     console.error(err);
-    $('loading').textContent = 'Sorry, the farm could not load on this device (' + (err && err.message ? err.message : err) + ')';
+    $('loading').textContent = 'Sorry, the farm could not start on this device. Reloading the page may help.';
   }
 }
 
