@@ -16,6 +16,14 @@ import {
 } from './data.js';
 import * as NET from './network.js';
 
+// What grows over an unbuilt spot in each biome.
+const WEEDS = {
+  meadow: { grass: [0x5e9c3f, 0x6aad4c, 0x78bb55, 0x8cc65e], flower: [0xffffff, 0xf6cd45, 0x9b8bd4] },
+  lumina: { grass: [0x7a6fd8, 0x8a7fe0, 0x6a8ae0, 0xa88ae8], flower: [0x9af0ff, 0xf7c8f0, 0xfff0a0], gem: [0x9af0ff, 0xb48cf0] },
+  bubble: { grass: [0x3fd0a0, 0x2fb08a, 0xff9ab8, 0x7ad8c0], flower: [0xffffff, 0xff8aa8, 0xffe0f0] },
+  crystal: { grass: [0x6fb8a0, 0x8fc8b0, 0x7ab0c8], flower: [0xb48cf0, 0x6fe0e8, 0xf08ad0], gem: [0x22b8b0, 0xb48cf0, 0x6fe0e8] },
+};
+
 const _v = new THREE.Vector3();
 const d2 = (a, x, z) => (a.x - x) ** 2 + (a.z - z) ** 2;
 const E = () => FARM.econ;
@@ -115,12 +123,13 @@ export class Game {
       if (pd.model === 'pier') return;
       cx = pd.x; cz = pd.z; hw = pd.area[0]; hd = pd.area[1];
     } else if (def.kind === 'decor') {
-      const wide = def.decor === 'pond' || def.decor === 'rink' || def.decor === 'lanterns';
+      const wide = def.wide || def.decor === 'pond' || def.decor === 'rink' || def.decor === 'lanterns';
       cx = def.pad[0]; cz = def.pad[1]; hw = wide ? 3.4 : 2.2; hd = wide ? 2.6 : 2.0;
       if (def.decor === 'boat' || def.decor === 'umbrellas' || def.decor === 'lighthouse') return;
     } else return;
     const [px, pz] = this.padPos(def);
     let n = Math.round(hw * hd * 2.2);
+    const weeds = WEEDS[FARM.biome] || WEEDS.meadow;
     for (let i = 0; i < n * 3 && n > 0; i++) {
       const x = cx + rand(-hw, hw), z = cz + rand(-hd, hd);
       if (Math.abs(x - px) < 1.5 && Math.abs(z - pz) < 1.5) continue;
@@ -128,10 +137,12 @@ export class Game {
       const r = Math.random();
       if (r < 0.55) {
         for (let k = 0; k < 4; k++)
-          b.cone(rand(0.07, 0.11), rand(0.5, 0.95), 3, pick([0x5e9c3f, 0x6aad4c, 0x78bb55, 0x8cc65e]), x + rand(-0.2, 0.2), 0.3, z + rand(-0.2, 0.2), rand(-0.25, 0.25), rand(0, 3), rand(-0.25, 0.25));
-      } else if (r < 0.85) M.bushGeo(b, x, z, rand(0.6, 1.0));
-      else if (r < 0.93) M.rockGeo(b, x, z, rand(0.5, 0.9));
-      else M.flowerGeo(b, x, z, pick([0xffffff, 0xf6cd45, 0x9b8bd4]));
+          b.cone(rand(0.07, 0.11), rand(0.5, 0.95), 3, pick(weeds.grass), x + rand(-0.2, 0.2), 0.3, z + rand(-0.2, 0.2), rand(-0.25, 0.25), rand(0, 3), rand(-0.25, 0.25));
+      } else if (r < 0.85) {
+        if (weeds.gem) b.gem(rand(0.12, 0.2), pick(weeds.gem), x, 0.25, z, 0.6, 2.2, 0.6, rand(0, 3));
+        else M.bushGeo(b, x, z, rand(0.6, 1.0));
+      } else if (r < 0.93) M.rockGeo(b, x, z, rand(0.5, 0.9));
+      else M.flowerGeo(b, x, z, pick(weeds.flower));
     }
     const m = vmesh(b.build(), true, true);
     G.scene.add(m);
@@ -187,7 +198,14 @@ export class Game {
         G.prods[def.prod] = new Producer(def.prod, animate);
         break;
       case 'cashier': {
-        const ch = buildCharacter({ shirt: 0xe76f51, pants: 0x355070, hat: 'cap', hatColor: 0xe76f51, skin: M.SKINS[2], hair: M.HAIRS[0], apron: true });
+        const crew = FARM.crew;
+        const ch = buildCharacter(
+          crew === 'alien'
+            ? { alien: 2, tip: 0xf6c12d, shirt: 0xf08ad0, pants: 0x3a3f6a, skin: M.ALIEN_SKINS[1], apron: true }
+            : crew === 'astro'
+              ? { shirt: 0xf3f4f8, pants: 0xdfe3ec, hat: 'astro', hatColor: 0x6c6cf0, skin: M.SKINS[2], hair: M.HAIRS[0], apron: true }
+              : { shirt: 0xe76f51, pants: 0x355070, hat: 'cap', hatColor: 0xe76f51, skin: M.SKINS[2], hair: M.HAIRS[0], apron: true },
+        );
         ch.group.position.set(REGISTER_POS.x - 0.55, 0, REGISTER_POS.z - 0.85);
         ch.group.rotation.y = Math.PI * 0.1;
         G.scene.add(ch.group);
@@ -238,7 +256,7 @@ export class Game {
 
   // ---------- economy ----------
   priceMul() {
-    return (1 + 0.1 * (G.F.up.price || 0)) * luckMul();
+    return (1 + 0.1 * (G.F.up.price || 0)) * (1 + 0.04 * NET.perk('fame')) * luckMul();
   }
   // Per-product extras: mastery, the season and the evening golden hour.
   productMul(type) {
@@ -256,11 +274,11 @@ export class Game {
   addXP(n) {
     const S = G.S;
     S.xp += n;
-    let need = xpForLevel(S.level);
-    while (S.xp >= need) {
+    // one level at a time: extra XP carries over to the next action, so big jumps arrive as a string of level-ups
+    const need = xpForLevel(S.level);
+    if (S.xp >= need) {
       S.xp -= need;
       S.level++;
-      need = xpForLevel(S.level);
       const bonus = Math.round((15 * S.level + 4 * S.level * S.level) * Math.pow(E(), 0.8));
       S.cash += bonus;
       const seeds = S.level % 5 === 0 ? 3 : 1;
@@ -719,6 +737,12 @@ export class Game {
     if (G.started) for (const k in G.pads) if (G.pads[k]) G.pads[k].update(dt, G.player);
     this.updateCashier(dt);
     this.updateRain(dt);
+    // trophies: look every few seconds for a newly reached tier
+    this.trophyT = (this.trophyT || 2) - dt;
+    if (this.trophyT <= 0 && G.started) {
+      this.trophyT = 3;
+      G.ui.checkTrophies();
+    }
     updatePops(dt);
     if (this.questWait > 0) {
       this.questWait -= dt;

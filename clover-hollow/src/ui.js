@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { G } from './state.js';
 import { fmt, clamp } from './util.js';
-import { PRODUCTS, UPGRADES, upgradeCost, xpForLevel, LUCK, FESTIVAL, FARM, FARM_DEFS, FARM_ORDER, PERKS, perkCost, SEASONS, SEASON_LEN, MASTERY } from './data.js';
+import { PRODUCTS, UPGRADES, upgradeCost, xpForLevel, LUCK, FESTIVAL, FARM, FARM_DEFS, FARM_ORDER, PERKS, perkCost, SEASONS, SEASON_LEN, MASTERY, TROPHIES, TROPHY_SEEDS, MEDALS, rocketBuilt } from './data.js';
 import { luckSummary } from './clover.js';
 import * as NET from './network.js';
 
@@ -419,7 +419,27 @@ export class UI {
       btn.classList.add('bump');
     }
     const afford = PERKS.some((p) => NET.perk(p.id) < p.max && (G.S.seeds || 0) >= perkCost(p, NET.perk(p.id)));
-    btn.classList.toggle('dot', afford);
+    btn.classList.toggle('dot', afford || NET.trophiesReady().length > 0);
+  }
+  // A gentle nudge when a trophy tier is ready to claim (once per tier).
+  checkTrophies() {
+    const S = G.S;
+    if (!S.trophyNote) S.trophyNote = {};
+    const fresh = [];
+    for (const t of NET.trophiesReady()) {
+      const st = NET.trophy(t);
+      if ((S.trophyNote[t.id] || 0) < st.reached) {
+        S.trophyNote[t.id] = st.reached;
+        fresh.push(t);
+      }
+    }
+    if (!fresh.length) return;
+    this.setSeeds();
+    if (!$('btnBook').hidden) {
+      G.audio.star();
+      this.toast(fresh.length === 1 ? `Trophy ready: ${fresh[0].name}! Claim it in the almanac` : `${fresh.length} trophies ready to claim in the almanac`, 'good');
+    }
+    if (this.modalKind === 'book' && this.bookTab === 'trophies') this.renderBook();
   }
   farmGoods(id) {
     const def = FARM_DEFS[id];
@@ -483,7 +503,8 @@ export class UI {
   openBook(tab = 'perks') {
     this.modalKind = 'book';
     this.bookTab = tab;
-    const tabs = [['perks', 'Perks'], ['orders', 'Orders'], ['mastery', 'Mastery'], ['seasons', 'Seasons'], ['farms', 'Farms']];
+    const ready = NET.trophiesReady().length;
+    const tabs = [['perks', 'Perks'], ['trophies', `Trophies${ready ? ` <i class="tdot">${ready}</i>` : ''}`], ['orders', 'Orders'], ['mastery', 'Mastery'], ['seasons', 'Seasons'], ['farms', 'Farms']];
     this.openModal(
       'Valley almanac',
       `<div class="tabs">${tabs.map(([k, n]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</div><div id="bookBody"></div>`,
@@ -530,6 +551,33 @@ export class UI {
             void b.offsetWidth;
             b.classList.add('shake');
           }
+        }),
+      );
+    } else if (tab === 'trophies') {
+      const rows = TROPHIES.map((t) => {
+        const st = NET.trophy(t);
+        const medals = t.tiers.map((g, i) => `<i class="m${i}${i < st.claimed ? ' on' : i < st.reached ? ' ready' : ''}" title="${MEDALS[i]}: ${fmt(g)}"></i>`).join('');
+        const can = st.reached > st.claimed;
+        const goal = st.done ? t.tiers[t.tiers.length - 1] : st.next;
+        const prog = st.done ? 1 : Math.min(1, st.v / goal);
+        const label = st.done ? `All ${t.tiers.length} medals won!` : `${MEDALS[st.claimed]}: ${fmt(Math.min(st.v, goal))} / ${fmt(goal)} ${t.unit}`;
+        const btn = can ? `<button class="buy seed" data-claim="${t.id}">${seedImg}+${TROPHY_SEEDS[st.claimed]}</button>` : '';
+        return `<div class="up trophy${can ? ' can' : ''}${st.done ? ' done' : ''}"><span class="tpic"><img src="${G.iconURL[t.icon] || G.iconURL.trophy}" alt=""></span><div class="upText"><b>${t.name}</b><span>${label}</span><u class="tbar"><s style="width:${Math.round(prog * 100)}%"></s></u><div class="medals">${medals}</div></div>${btn}</div>`;
+      });
+      const won = TROPHIES.reduce((a, t) => a + NET.trophy(t).claimed, 0), all = TROPHIES.reduce((a, t) => a + t.tiers.length, 0);
+      el.innerHTML = `<div class="seedBank"><img src="${G.iconURL.trophy}" alt=""><div><b>${won} / ${all} medals</b><span>lifetime goals across every farm · each medal pays valley seeds</span></div></div>` + rows.join('');
+      el.querySelectorAll('button[data-claim]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const n = NET.claimTrophy(b.dataset.claim);
+          if (!n) return;
+          G.audio.star();
+          this.toast(`Medal won! +${n} seeds`, 'good');
+          this.renderBook();
+          const tb = $('modalBody').querySelector('.tabs button[data-t="trophies"]');
+          const left = NET.trophiesReady().length;
+          if (tb) tb.innerHTML = `Trophies${left ? ` <i class="tdot">${left}</i>` : ''}`;
+          this.setSeeds();
+          G.game.save();
         }),
       );
     } else if (tab === 'orders') {
@@ -579,8 +627,8 @@ export class UI {
         const rec = S.farms[id];
         const n = NET.stars(id);
         const stars = [0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
-        return `<div class="farmRow${own ? '' : ' locked'}" style="--c:${def.color}"><img src="${G.iconURL[def.start.shelf]}" alt=""><div><b>${def.name}</b><span>${own ? `${Math.round(NET.progress(id) * 100)}% built · earned ${fmt((rec && rec.earned) || 0)}` : `Needs ${def.starsReq} stars and ${fmt(def.cost)}`}</span></div><span class="fst">${own ? stars : ''}</span></div>`;
-      }).join('') + `<p class="hint">Earn a star on a farm for opening every stall, for hiring every helper and for building everything. Stars open new farms on the valley map, and each one brings 5 seeds.</p>`;
+        return `<div class="farmRow${own ? '' : ' locked'}" style="--c:${def.color}"><img src="${G.iconURL[def.start.shelf]}" alt=""><div><b>${def.name}</b><span>${own ? `${Math.round(NET.progress(id) * 100)}% built · earned ${fmt((rec && rec.earned) || 0)}` : `Needs ${def.starsReq} stars${def.space && !rocketBuilt(S) ? ', the rocket' : ''} and ${fmt(def.cost)}`}</span></div><span class="fst">${own ? stars : ''}</span></div>`;
+      }).join('') + `<p class="hint">Earn a star on a farm for opening every stall, for hiring every helper and for building everything. Stars open new farms on the valley map, and each one brings 5 seeds. The planet farms also need the rocket from Starfield Station.</p>`;
     }
   }
 
@@ -604,6 +652,22 @@ export class UI {
     };
     this.onClose = take;
     $('btnGift').addEventListener('click', () => this.closeModal());
+  }
+  // For farmers who reach the end of the valley: the way to the stars.
+  openWelcome3() {
+    G.S.seen3 = true;
+    this.openModal(
+      'To the stars',
+      `<div class="welcome"><img src="${G.iconURL.rocketship}" alt=""><p>Past the grove, engineers are building <b>Starfield Station</b>: a space farm with a launch pad. Finish its rocket to fly beyond the sky.</p>
+      <img src="${G.iconURL.planet}" alt=""><p>Three <b>planet farms</b> wait out there, with alien crops, alien animals and friendly <b>alien helpers</b>. Open the <b>Stars</b> view on the map to see them.</p>
+      <img src="${G.iconURL.trophy}" alt=""><p>New <b>trophies</b> in the almanac pay seeds for lifetime goals, and new perks and higher upgrade levels await.</p></div>
+      <button class="buy big" id="btnW3">Show me</button>`,
+    );
+    $('btnW3').addEventListener('click', () => {
+      this.closeModal();
+      G.map.show();
+      G.map.setMode('valley', 'station');
+    });
   }
   openWelcome2() {
     this.openModal(

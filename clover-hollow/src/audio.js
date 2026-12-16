@@ -199,6 +199,32 @@ export class Sound {
     this.whoosh(t);
     [72, 76, 79, 84].forEach((m, i) => this.note(mtof(m), t + 0.12 + i * 0.09, 0.4, 0.09, 'triangle', this.sfx, 0.004, 0.3));
   }
+  // A soft rocket lift-off: a long low rumble that rises, then a sparkly arrival chime.
+  launch() {
+    if (!this.ok() || !this.sfxOn) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const len = ctx.sampleRate * 1.4;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      last = last * 0.96 + (Math.random() * 2 - 1) * 0.04;
+      d[i] = last * 6;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(180, t);
+    f.frequency.exponentialRampToValueAtTime(1400, t + 1.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.35);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    src.connect(f).connect(g).connect(this.sfx);
+    src.start(t);
+    [67, 74, 79, 86, 91].forEach((m, i) => this.note(mtof(m), t + 0.5 + i * 0.1, 0.7, 0.07, 'sine', this.sfx, 0.004, 0.7));
+  }
   // A new star on the valley map.
   star() {
     if (!this.ok() || !this.sfxOn) return;

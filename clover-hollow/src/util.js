@@ -26,7 +26,8 @@ export function fmt(n) {
   if (n < 1000) return String(n);
   if (n < 1e6) return (n / 1000).toFixed(n < 1e4 ? 1 : 0).replace(/\.0$/, '') + 'k';
   if (n < 1e9) return (n / 1e6).toFixed(n < 1e7 ? 2 : 1).replace(/\.?0+$/, '') + 'M';
-  return (n / 1e9).toFixed(2).replace(/\.?0+$/, '') + 'B';
+  if (n < 1e12) return (n / 1e9).toFixed(n < 1e10 ? 2 : 1).replace(/\.?0+$/, '') + 'B';
+  return (n / 1e12).toFixed(n < 1e13 ? 2 : 1).replace(/\.?0+$/, '') + 'T';
 }
 
 const _c = new THREE.Color();
@@ -70,8 +71,12 @@ export class Builder {
   cyl(rt, rb, h, seg, color, x, y, z, rx, ry, rz, sx = 1, sy = 1, sz = 1) {
     return this.add(new THREE.CylinderGeometry(rt, rb, h, seg), color, x, y, z, rx, ry, rz, sx, sy, sz);
   }
-  cone(r, h, seg, color, x, y, z, rx, ry, rz) {
-    return this.add(new THREE.ConeGeometry(r, h, seg), color, x, y, z, rx, ry, rz);
+  cone(r, h, seg, color, x, y, z, rx, ry, rz, sx = 1, sy = 1, sz = 1) {
+    return this.add(new THREE.ConeGeometry(r, h, seg), color, x, y, z, rx, ry, rz, sx, sy, sz);
+  }
+  // an eight-sided crystal; stretch it with sy for tall spires
+  gem(r, color, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0, rz = 0) {
+    return this.add(new THREE.OctahedronGeometry(r, 0), color, x, y, z, rx, ry, rz, sx, sy, sz);
   }
   ball(r, detail, color, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
     return this.add(new THREE.IcosahedronGeometry(r, detail), color, x, y, z, rx, ry, rz, sx, sy, sz);

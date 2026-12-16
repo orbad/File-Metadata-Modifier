@@ -5,6 +5,7 @@ import * as M from './models.js';
 import { Pile, getItem, releaseItem } from './containers.js';
 import { waterSurface } from './nature.js';
 import * as M2 from './models2.js';
+import * as M3 from './models3.js';
 import { perk } from './network.js';
 import { Builder, vmesh, smesh, tmesh, rand, randi, pick, clamp, fmt, rrect, easeOutBack, lerp } from './util.js';
 import { PRODUCTS, FIELDS, SHELF_X, SHELF_COLORS, CONVERTERS, PRODUCERS, CASH_POS, REGISTER_POS, COOP, DOCK, UNLOCK, APIARY, FARM } from './data.js';
@@ -37,6 +38,8 @@ function treeGeos(type) {
   if (!treeCache[type]) treeCache[type] = type === 'apple' ? { tree: M.appleTree(), fruit: M.appleFruit() } : { tree: M2.fruitTreeGeo(type), fruit: M2.fruitGeo(type) };
   return treeCache[type];
 }
+// Soil in the alien fields: [bed, furrows]
+const SOIL = { lumina: [0x6a5a8a, 0x54466f], bubble: [0xd8a0a8, 0xc08890], crystal: [0xb09a84, 0x96806c], station: [0x8a6a56, 0x6f5444] };
 // Height where picked goods pop out of a plant.
 const pickY = (d) => (d.tree ? 1.8 : d.vine ? 0.8 : d.bush ? 0.5 : 0.4);
 
@@ -66,14 +69,15 @@ export class Field {
       this.soil.geometry.dispose();
     }
     const d = this.def;
+    const [soil, soilDark] = SOIL[FARM.biome] || [M.C.soil, M.C.soilDark];
     if (d.tree) {
       const b = new Builder();
-      for (let r = 0; r < this.rows; r++) for (let c = 0; c < d.cols; c++) b.cyl(0.9, 1.0, 0.06, 10, M.C.soil, (c - (d.cols - 1) / 2) * d.sp, 0.03, this.localZ(r));
+      for (let r = 0; r < this.rows; r++) for (let c = 0; c < d.cols; c++) b.cyl(0.9, 1.0, 0.06, 10, soil, (c - (d.cols - 1) / 2) * d.sp, 0.03, this.localZ(r));
       this.soil = vmesh(b.build(), false, true);
     } else {
       const w = d.cols * d.sp + 0.3;
       const depth = this.rows * d.sp + 0.3;
-      this.soil = vmesh(M.soilGeo(w, depth, this.rows), false, true);
+      this.soil = vmesh(M.soilGeo(w, depth, this.rows, true, soil, soilDark), false, true);
       this.soil.position.z = (this.localZ(0) + this.localZ(this.rows - 1)) / 2;
     }
     this.group.add(this.soil);
@@ -540,13 +544,15 @@ export function padIcon(def) {
     case 'expand':
       return def.type === 'wheat' ? 'wheat' : def.type;
     case 'helper':
+      if (FARM.crew === 'alien') return def.look === 'chef' ? 'alienchef' : 'alien';
+      if (def.look === 'astro') return 'astronaut';
       return def.look === 'chef' ? 'chef' : def.hat === 'sun' ? 'sunhand' : 'farmhand';
     case 'conv':
       return def.conv;
     case 'prod':
       return 'p_' + PRODUCERS[def.prod].model;
     case 'dock':
-      return 'truck';
+      return FARM.crew ? 'hovertruck' : 'truck';
     case 'coop':
       return 'chicken';
     case 'cashier':
@@ -565,7 +571,8 @@ export function padIcon(def) {
 export class Truck {
   constructor(animate) {
     this.group = new THREE.Group();
-    this.mesh = vmesh(M.truckGeo(), true, false);
+    this.hover = !!FARM.crew;
+    this.mesh = vmesh(this.hover ? M3.hoverTruckGeo() : M.truckGeo(), true, false);
     this.group.add(this.mesh);
     this.group.position.set(48, 0, DOCK.z);
     G.scene.add(this.group);
@@ -650,7 +657,7 @@ export class Truck {
       }
     }
     const moving = this.state === 'arriving' || (this.state === 'leaving' && this.timer <= 0);
-    this.mesh.position.y = moving ? Math.abs(Math.sin(G.time * 18)) * 0.03 : 0;
+    this.mesh.position.y = this.hover ? 0.18 + Math.sin(G.time * 2.4) * 0.07 : moving ? Math.abs(Math.sin(G.time * 18)) * 0.03 : 0;
     this.mesh.rotation.z = this.state === 'waiting' ? Math.sin(G.time * 2) * 0.005 : 0;
   }
 }
@@ -808,6 +815,7 @@ const PROD_COLLIDE = {
   logs: (x, z) => [[-1.6, -1.0], [0.9, -1.4], [-0.4, 0.9], [2.0, 0.6]].map(([dx, dz]) => ({ c: [x + dx, z + dz, 0.75] })),
   maple: (x, z) => [{ c: [x - 1.8, z - 1.2, 0.4] }, { c: [x + 0.9, z - 1.8, 0.45] }, { c: [x + 2.2, z + 0.6, 0.4] }, { box: [x - 1.95, z + 0.5, x - 0.05, z + 1.9] }],
   pier: () => [],
+  ...M3.PROD_COLLIDE3,
 };
 export class Producer {
   constructor(id, animate) {
@@ -832,16 +840,28 @@ export class Producer {
     this.animals = [];
     const an = M2.PROD_ANIMALS[d.model];
     if (an) {
-      const geo = an[0] === 'sheep' ? M2.sheepGeo() : M2.cowGeo();
+      const make = M2.ANIMAL_GEOS[an[0]];
+      const mode = an[4] || 'walk';
       const [ax, az] = an[2];
+      // sheep and cows share one mesh; alien animals come in a few colours each
+      const shared = mode === 'walk' && (an[0] === 'sheep' || an[0] === 'cow') ? make() : null;
       for (let i = 0; i < an[1]; i++) {
-        const m = vmesh(geo, true, false);
+        const m = vmesh(shared || make(), true, false);
+        m.rotation.order = 'YXZ';
         m.position.set(rand(-ax, ax), 0, rand(-az * 0.2, az));
         m.rotation.y = rand(0, PI * 2);
         this.group.add(m);
-        this.animals.push({ m, tx: m.position.x, tz: m.position.z, wait: rand(0, 3), graze: 0, area: [ax, az], sp: an[3] });
+        this.animals.push({ m, tx: m.position.x, tz: m.position.z, wait: rand(0, 3), graze: 0, area: [ax, az], sp: an[3], mode, ph: rand(0, 6), roll: 0 });
       }
     }
+    const water = M3.PROD_WATER[d.model];
+    if (water) {
+      const w = waterSurface(water[0], water[1], water[2], 36);
+      w.position.x += water[3];
+      w.position.z += water[4];
+      this.group.add(w);
+    }
+    if (d.model === 'moths') this.group.add(new THREE.Mesh(M3.mothLanternGlass(), G.lampMat));
     if (d.model === 'pier') {
       this.boat = smesh(M2.boatGeo(0xe2453c, false), true, false);
       this.boat.position.set(7.2, -0.12, 2.2);
@@ -859,28 +879,7 @@ export class Producer {
   }
   update(dt) {
     this.pile.update(dt);
-    for (const a of this.animals) {
-      const p = a.m.position;
-      if (a.wait > 0) {
-        a.wait -= dt;
-        a.graze += dt * 2.2;
-        a.m.rotation.x = Math.max(0, Math.sin(a.graze)) * 0.12;
-      } else {
-        const dx = a.tx - p.x, dz = a.tz - p.z;
-        const d = Math.hypot(dx, dz);
-        if (d < 0.1) {
-          a.wait = rand(2, 6);
-          a.tx = rand(-a.area[0], a.area[0]);
-          a.tz = rand(-a.area[1] * 0.15, a.area[1]);
-        } else {
-          p.x += (dx / d) * a.sp * dt;
-          p.z += (dz / d) * a.sp * dt;
-          a.m.rotation.y = angleTo(a.m.rotation.y, Math.atan2(dx, dz), dt * 4);
-          a.m.rotation.x = 0;
-          p.y = Math.abs(Math.sin(G.time * 7 + a.tx)) * 0.03;
-        }
-      }
-    }
+    for (const a of this.animals) animalStep(a, dt);
     if (this.boat) {
       this.boat.position.y = -0.12 + Math.sin(G.time * 1.3) * 0.06;
       this.boat.rotation.z = Math.sin(G.time * 1.1) * 0.04;
@@ -890,11 +889,60 @@ export class Producer {
     if (this.makeT <= 0) {
       this.makeT = this.def.every * growMul();
       if (this.pile.count < this.pile.cap) {
-        const from = this.group.localToWorld(this.animals.length ? pick(this.animals).m.position.clone().setY(0.7) : this.from.clone());
+        const src = this.animals.length ? pick(this.animals).m.position : null;
+        const from = this.group.localToWorld(src ? src.clone().setY(Math.max(0.7, src.y)) : this.from.clone());
         this.pile.add(this.def.item, getItem(this.def.item), from, this.def.model === 'pier' ? 1.0 : 0.8);
         if (this.def.model === 'pier') G.fx.burst(from, [0x9fdcf5, 0xd6f2ff, 0xffffff], 6, 1.4, 2.6, 0.08, 0.6);
       }
     }
+  }
+}
+// How the animals in a pen move about: walkers graze, hoppers bounce, floaters drift and
+// bob, fliers flutter about at head height, rollers curl up and roll.
+function animalStep(a, dt) {
+  const p = a.m.position, t = G.time;
+  const mode = a.mode;
+  const moving = a.wait <= 0;
+  if (!moving) {
+    a.wait -= dt;
+    if (mode === 'walk') {
+      a.graze += dt * 2.2;
+      a.m.rotation.x = Math.max(0, Math.sin(a.graze)) * 0.12;
+    }
+  } else {
+    const dx = a.tx - p.x, dz = a.tz - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.1) {
+      a.wait = mode === 'fly' || mode === 'float' ? rand(0.3, 1.5) : rand(2, 6);
+      a.tx = rand(-a.area[0], a.area[0]);
+      a.tz = rand(-a.area[1] * 0.15, a.area[1]);
+    } else {
+      p.x += (dx / d) * a.sp * dt;
+      p.z += (dz / d) * a.sp * dt;
+      a.m.rotation.y = angleTo(a.m.rotation.y, Math.atan2(dx, dz), dt * 4);
+      if (mode === 'walk') a.m.rotation.x = 0;
+      if (mode === 'roll') a.roll += (a.sp * dt) / 0.32;
+    }
+  }
+  if (mode === 'walk') p.y = moving ? Math.abs(Math.sin(t * 7 + a.tx)) * 0.03 : 0;
+  else if (mode === 'hop') {
+    const h = moving ? Math.abs(Math.sin(t * 6 + a.ph)) * 0.32 : Math.max(0, Math.sin(t * 2 + a.ph)) * 0.05;
+    p.y = h;
+    a.m.scale.set(1 + (0.06 - h * 0.2), 1 - (0.06 - h * 0.2), 1 + (0.06 - h * 0.2));
+  } else if (mode === 'float') {
+    p.y = 0.85 + Math.sin(t * 1.3 + a.ph) * 0.25;
+    a.m.scale.y = 1 + Math.sin(t * 2.6 + a.ph) * 0.08;
+  } else if (mode === 'bob') {
+    p.y = 0.22 + Math.abs(Math.sin(t * 2.2 + a.ph)) * 0.25;
+    a.m.rotation.z = Math.sin(t * 1.7 + a.ph) * 0.12;
+  } else if (mode === 'fly') {
+    p.y = 1.3 + Math.sin(t * 2.1 + a.ph) * 0.4;
+    a.m.rotation.z = Math.sin(t * 14 + a.ph) * 0.18;
+  } else if (mode === 'roll') {
+    // curl up and roll while moving; unroll to look around when stopped
+    if (!moving) a.roll = a.roll % (PI * 2) > PI ? Math.min(PI * 2, a.roll % (PI * 2) + dt * 4) % (PI * 2) : Math.max(0, (a.roll % (PI * 2)) - dt * 4);
+    a.m.rotation.x = a.roll;
+    p.y = moving ? 0.05 : 0;
   }
 }
 function angleTo(a, b, k) {
@@ -1001,10 +1049,114 @@ export class Decor {
       for (let i = 0; i < 5; i++) col(0.15, -3.4 + i * 1.7, 0);
     } else if (k === 'gazebo') {
       for (let i = 0; i < 6; i++) col(0.2, Math.cos((i / 6) * Math.PI * 2) * 1.8, Math.sin((i / 6) * Math.PI * 2) * 1.8);
+    } else this.buildSpace(def, col);
+  }
+  // Decorations of Starfield Station and the planets.
+  buildSpace(def, col) {
+    const k = this.kind;
+    if (k === 'dish') {
+      col(1.0);
+      this.dish = vmesh(M3.dishHeadGeo(), true, false);
+      this.dish.position.y = 2.05;
+      this.group.add(this.dish);
+    } else if (k === 'biodome') {
+      col(0.5, -1.2, -0.6);
+      col(0.5, 1.0, 0.8);
+      const glass = new THREE.Mesh(
+        new THREE.SphereGeometry(2.92, 28, 12, 0, PI * 2, 0, PI / 2),
+        new THREE.MeshLambertMaterial({ color: 0xcfefff, transparent: true, opacity: 0.2, depthWrite: false }),
+      );
+      glass.position.y = 0.25;
+      glass.renderOrder = 3;
+      this.group.add(glass);
+    } else if (k === 'rocket') {
+      col(2.3);
+      col(0.6, -1.75, -1.2);
+      this.rocket = smesh(M3.rocketParts(), true, false);
+      this.group.add(this.rocket);
+      this.steamT = 1;
+      this.blink = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 1), G.lampMat);
+      this.blink.position.set(-1.75, 8.95, -1.2);
+      this.group.add(this.blink);
+    } else if (k === 'moonflowers') {
+      col(0.6);
+    } else if (k === 'glowpond') {
+      this.group.add(waterSurface(3.45, 0.13, 1.25, 36));
+      this.ducks = [];
+      for (let i = 0; i < 3; i++) {
+        const d = vmesh(M2.ANIMAL_GEOS.jellyfish(), true, false);
+        d.scale.setScalar(0.55);
+        this.group.add(d);
+        this.ducks.push({ m: d, a: (i / 3) * PI * 2, r: 1.0 + i * 0.6, s: 0.2 + i * 0.06, y: 0.45 });
+      }
+      col(3.3);
+    } else if (k === 'moongate') {
+      col(0.5, -1.5, 0);
+      col(0.5, 1.5, 0);
+      col(0.2, -2.6, 0.8);
+      col(0.2, 2.6, 0.8);
+    } else if (k === 'bubbler') {
+      col(1.6);
+      this.group.add(waterSurface(1.17, 0.43));
+      this.bubbleT = 0;
+    } else if (k === 'shellstage') {
+      col(2.0, 0, -1.6);
+      this.dancers = [];
+      for (let i = 0; i < 2; i++) {
+        const ch = M.buildCharacter({ alien: i * 2, tip: [0xffe066, 0x9af0ff][i], skin: M.ALIEN_SKINS[i + 2], shirt: [0xf08ad0, 0x3fd0a0][i], pants: 0x3a3f6a });
+        ch.group.position.set(i ? 0.9 : -0.6, 0.42, -0.6);
+        this.group.add(ch.group);
+        this.dancers.push({ ch, ph: i * 1.7 });
+      }
+    } else if (k === 'coralarch') {
+      col(0.5, -2.2, 0);
+      col(0.5, 2.2, 0);
+    } else if (k === 'crystalgarden') {
+      col(1.2);
+    } else if (k === 'ringfountain') {
+      col(3.0);
+      this.group.add(waterSurface(2.7, 0.46, 1.2, 36));
+      this.ring = vmesh(M3.floatRingGeo(), true, false);
+      this.ring.position.y = 2.6;
+      this.group.add(this.ring);
+      this.dropT = 0;
+    } else if (k === 'observatory') {
+      col(2.3);
     }
   }
   update(dt) {
     if (this.blades) this.blades.rotation.z += dt * 0.6;
+    if (this.dish) this.dish.rotation.y = Math.sin(G.time * 0.25) * 1.4;
+    if (this.ring) {
+      this.ring.rotation.y += dt * 0.8;
+      this.ring.position.y = 2.6 + Math.sin(G.time * 1.2) * 0.2;
+    }
+    if (this.rocket) {
+      this.steamT -= dt;
+      this.blink.visible = Math.sin(G.time * 3) > 0;
+      if (this.steamT <= 0) {
+        this.steamT = rand(0.12, 0.3);
+        const p = this.group.position;
+        G.fx.puff(_v.set(p.x + rand(-0.8, 0.8), 0.7, p.z + rand(0.4, 1.0)), 1, 0.35, 0xf3f4f8);
+      }
+      this.rocket.position.y = Math.max(0, Math.sin(G.time * 9)) * 0.01;
+    }
+    if (this.dancers)
+      for (const d of this.dancers) {
+        const k = Math.sin(G.time * 4 + d.ph);
+        d.ch.root.position.y = Math.abs(k) * 0.12;
+        d.ch.armL.rotation.z = 0.6 + k * 0.8;
+        d.ch.armR.rotation.z = -0.6 + k * 0.8;
+        d.ch.group.rotation.y = Math.sin(G.time * 1.3 + d.ph) * 0.6;
+      }
+    if (this.bubbleT !== undefined) {
+      this.bubbleT -= dt;
+      if (this.bubbleT <= 0) {
+        this.bubbleT = 0.14;
+        const p = this.group.position;
+        G.fx.burst(_v.set(p.x, 1.6, p.z), [0xffe0f0, 0xd8f4ff, 0xffffff], 2, 0.6, 2.2, 0.1, 1.1, 2);
+      }
+    }
     if (this.sail) this.sail.rotation.y = Math.sin(G.time * 0.8) * 0.15;
     if (this.boat) this.boat.rotation.z = Math.sin(G.time * 1.1) * 0.015;
     if (this.beam) {
@@ -1036,10 +1188,10 @@ export class Decor {
     if (this.ducks)
       for (const d of this.ducks) {
         d.a += dt * d.s;
-        d.m.position.set(Math.cos(d.a) * d.r * 1.3, 0.12 + Math.sin(G.time * 2 + d.a) * 0.03, Math.sin(d.a) * d.r);
+        d.m.position.set(Math.cos(d.a) * d.r * 1.3, (d.y || 0.12) + Math.sin(G.time * 2 + d.a) * (d.y ? 0.12 : 0.03), Math.sin(d.a) * d.r);
         d.m.rotation.y = -d.a;
       }
-    if (this.kind === 'fountain') {
+    if (this.kind === 'fountain' || this.kind === 'ringfountain') {
       this.dropT -= dt;
       if (this.dropT <= 0) {
         this.dropT = 0.1;

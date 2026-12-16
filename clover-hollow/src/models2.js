@@ -275,12 +275,13 @@ Object.assign(PLANT_BUILD, {
 
 // ---------------- Fruit trees ----------------
 const FRUIT_PTS = [[0.75, 1.8, 0.35], [-0.6, 1.75, 0.55], [0.15, 2.35, 0.75], [-0.3, 2.3, -0.65], [0.55, 2.0, -0.55], [-0.85, 2.05, -0.1], [0.05, 1.55, 0.85]];
-const TREES = {
+export const TREES = {
   lemon: { leaves: [0x3f9a48, 0x4fae4a, 0x2f8a3c], fruit: (b, x, y, z) => b.ball(0.13, 1, 0xf6d743, x, y, z, 1.3, 1, 1) },
   chestnut: { leaves: [0xe0a030, 0xd98a2a, 0xeab446], trunk: 0x6b4226, fruit: (b, x, y, z) => b.ball(0.14, 0, 0x9a8a3a, x, y, z) },
 };
 export function fruitTreeGeo(type) {
   const t = TREES[type];
+  if (t.geo) return t.geo();
   const b = new Builder();
   b.cyl(0.15, 0.22, 1.3, 6, t.trunk || C.trunk, 0, 0.65, 0);
   b.cyl(0.05, 0.07, 0.6, 5, t.trunk || C.trunk, 0.25, 1.2, 0, 0, 0, -0.8);
@@ -290,6 +291,7 @@ export function fruitTreeGeo(type) {
   return b.build();
 }
 export function fruitGeo(type) {
+  if (TREES[type].fruitGeo) return TREES[type].fruitGeo();
   const b = new Builder();
   for (const [x, y, z] of FRUIT_PTS) TREES[type].fruit(b, x, y, z);
   return b.build();
@@ -302,7 +304,7 @@ function stoneRing(b, r, n = 10, col = 0x9c9a92) {
     b.dodeca(0.17, col, Math.cos(a) * r, 0.1, Math.sin(a) * r, 1, 0.7, 1, a);
   }
 }
-const CONV_GEOS = {
+export const CONV_GEOS = {
   kettle() {
     const b = new Builder();
     b.box(1.6, 0.7, 1.2, 0xc8664a, 0, 0.35, 0);
@@ -459,7 +461,14 @@ export function seagullGeo() {
   return b.build();
 }
 
+// Later farms register more producers, animals, decorations and houses here (see models3.js).
+export const PRODUCER_GEOS = {};
+export const DECOR_GEOS = {};
+export const HOUSES = {};
+export const ANIMAL_GEOS = { sheep: () => sheepGeo(), cow: () => cowGeo() };
+
 export function producerGeo(model) {
+  if (PRODUCER_GEOS[model]) return PRODUCER_GEOS[model]();
   const b = new Builder();
   if (model === 'pier') {
     // deck reaching east into the sea, with posts and a moored fishing boat
@@ -566,6 +575,7 @@ export function sailGeo() {
 
 // ---------------- Decorations ----------------
 export function decorGeo(kind) {
+  if (DECOR_GEOS[kind]) return DECOR_GEOS[kind]();
   const b = new Builder();
   if (kind === 'umbrellas') {
     for (const [x, z, c] of [[-1.4, -0.6, 0xe8455a], [0.6, 0.2, 0x4f8fd8], [2.0, -1.2, 0xf6d743]]) {
@@ -687,6 +697,7 @@ export function lanternGlassGeo() {
 // ---------------- Houses ----------------
 // Returns { body, glass } so windows can glow at night.
 export function farmhouse(style) {
+  if (HOUSES[style]) return HOUSES[style]();
   const S = {
     coast: { wall: 0xbfe1ef, roof: 0xf7f4ec, trim: 0xffffff, door: 0x4f8fd8, base: 0xe8dcc0 },
     alpine: { wall: 0x8b5a3c, roof: 0x5e4433, trim: 0xf7f4ec, door: 0x5e4433, base: 0x9c9a92 },

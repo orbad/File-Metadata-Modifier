@@ -2,6 +2,8 @@
 // road in front, farmland behind) but has its own crops, animals, stations and look.
 // Costs are written in small numbers and multiplied by the farm's `econ`.
 
+import { SPACE_DEFS } from './farms3.js';
+
 const DOCK_PAD = [15.5, 5.8];
 const scale = (E, list) => list.map((u) => ({ ...u, cost: Math.round(u.cost * E) }));
 
@@ -356,4 +358,4 @@ const grove = {
   ],
 };
 
-export const FARM_DEFS = { hollow, bay, ridge, grove };
+export const FARM_DEFS = { hollow, bay, ridge, grove, ...SPACE_DEFS };

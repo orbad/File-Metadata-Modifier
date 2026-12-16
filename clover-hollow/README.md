@@ -1,10 +1,10 @@
 # Clover Hollow
 
-A cozy 3D farm-and-market game for the browser and Android. Walk your farmer through sunny low-poly farms, pick crops, stock market stalls for visiting shoppers and spend your earnings to grow. Version 2.0 turns the single farm into a valley of four farms, each with its own landscape, goods and helpers, tied together by a shared wallet, valley perks and orders from the market town. There are no ads, timers or fail states.
+A cozy 3D farm-and-market game for the browser and Android. Walk your farmer through sunny low-poly farms, pick crops, stock market stalls for visiting shoppers and spend your earnings to grow. Version 2.0 turned the single farm into a valley of four farms. Version 3.0 goes to space: Starfield Station, a launch-site farm with a rocket, then three farms on other planets with alien crops, alien animals and alien helpers. All eight farms share one wallet, valley perks, trophies and orders from the market town. There are no ads, timers or fail states.
 
 ## Play
 
-**Android:** install `release/CloverHollow-2.0.apk` on the phone (allow installing from your browser or file manager when Android asks). The game runs fully offline and the app asks for no permissions. Version 2.0 installs over 1.0 and 1.1 and keeps your farm: it becomes Clover Hollow in the new valley, with its stars already earned.
+**Android:** install `release/CloverHollow-3.0.apk` on the phone (allow installing from your browser or file manager when Android asks). The game runs fully offline and the app asks for no permissions. Version 3.0 installs over 1.x and 2.0 and keeps your farms, stars, seeds and perks.
 
 **Browser:** open `dist/index.html` in a browser (serve the folder over HTTP, e.g. `python3 -m http.server` inside `dist/`).
 
@@ -12,8 +12,8 @@ A cozy 3D farm-and-market game for the browser and Android. Walk your farmer thr
 - **Harvest:** walk over ripe crops, and past the fishing pier, sheep, cows, mushroom logs and maple taps to collect what they make.
 - **Stock and cook:** walk up to a stall, kitchen or truck while carrying the right goods.
 - **Build:** stand on a price tag to pay for it bit by bit.
-- **Valley:** opens the map. Buy new farms, travel between them and see what each one has saved for you.
-- **Almanac:** valley perks, market-town orders, product mastery, the seasons and your farms.
+- **Valley / Stars:** opens the map. Buy new farms, travel between them and see what each one has saved for you. Once you reach the grove, the **Stars** button switches to the star map of the planets.
+- **Almanac:** valley perks, trophies, market-town orders, product mastery, the seasons and your farms.
 
 ## The valley
 
@@ -23,6 +23,23 @@ A cozy 3D farm-and-market game for the browser and Android. Walk your farmer thr
 | Saltwind Bay | beach and sea, with a pier and lighthouse | strawberries, watermelons, jam, lemonade, fish, smoked fish |
 | Frostpine Ridge | snowy mountains | potatoes, blueberries, stew, wool scarves, milk, cheese |
 | Amberleaf Grove | autumn woods | grapes, sunflowers, grape juice, mushrooms, maple syrup, roast chestnuts, pancakes |
+
+## Beyond the sky (3.0)
+
+| Farm | Landscape | Goods | Animals |
+|---|---|---|---|
+| Starfield Station | launch site with a habitat, radar dishes and a rocket pad, worked by astronauts | fizzberries, solar squash, fizzpop, astro snacks, galaxy cupcakes, moon eggs, star honey | moon hens, star bees |
+| Planet Lumina | glowing violet world under two moons | glowberries, moonmelons, glow jam, cosmic sweaters, moon sorbet, glowshrooms | fluffles, plus a glowshroom grotto |
+| Planet Bubblon | pink ocean world of bubbles and coral | jelly kelp, candy coral, bubblefruit, kelp noodles, bubble tea, jelly parfaits, bubble pearls | jellyfish, pearl puffers |
+| Planet Crystara | crystal desert under a ringed giant | crystal carrots, comet corn, sun pears, crystal candy, nebula nectar, star jewels, stardust | rock rollers, stardust moths |
+
+- **The rocket:** the last thing to build at Starfield Station. The planet farms need it, plus farm stars and cash. Flights between worlds get their own starry launch screen.
+- **Alien helpers:** the planet farms hire friendly aliens; shoppers there are aliens and astronaut tourists. Your farmer wears a space helmet off Earth.
+- **Star map:** the sun, the orbits, Earth and the three planets with their moons, with a pin for each farm and one back to the home valley.
+- **Trophies:** twelve lifetime goals (money earned, shoppers, crops, trucks, orders, market days, stars, farms, planets, mastery, clovers, level), each with up to five medals from bronze to starlight. Every medal pays valley seeds.
+- **New perks:** Star fame (prices on every farm), Hover backpack (carry more) and Warp savings (planet farms save more while you are away).
+- **More levels:** the level curve is gentler past level 15, so levels keep coming on the far farms, and upgrades go higher (up to 20 basket levels, 25 market-charm levels).
+- **Orders:** each market-town order now asks for goods from one farm, often the one you are on.
 
 - **Farm stars:** each farm has three: every stall open, every helper hired, everything built. Stars plus cash buy the next farm, and each star brings 5 valley seeds.
 - **Savings:** farms you are not standing in keep earning through their helpers (for 2 hours, more with perks). Travel there to pick the money up at the register, or collect it from the map with the Valley courier perk.
@@ -36,7 +53,7 @@ A cozy 3D farm-and-market game for the browser and Android. Walk your farmer thr
 
 ## Graphics
 
-Everything is built from code: flat-shaded low-poly models, wind-blown grass that parts around the farmer, drifting cloud shadows, swaying trees, rippling ponds, an animated sea with foam on the shore, a turning lighthouse beam, glowing windows and lamps at night, falling petals, leaves and snow, and a 3D diorama of the whole valley for the map.
+Everything is built from code: flat-shaded low-poly models, wind-blown grass that parts around the farmer, drifting cloud shadows, swaying trees, rippling ponds, an animated sea with foam on the shore, a turning lighthouse beam, glowing windows and lamps at night, falling petals, leaves and snow, a 3D diorama of the whole valley for the map, glowing alien plants, floating bubbles, crystal spires and a ringed giant in the sky, and a star map with the sun, orbits and planets.
 
 ## Build
 
@@ -47,13 +64,13 @@ npm run build   # bundles src/ into dist/game.js and copies dist/index.html
 
 Source lives in `src/`:
 
-- `farms.js`: the four farms (fields, stations, producers, unlocks, quests).
+- `farms.js`, `farms3.js`: the valley farms and the space farms (fields, stations, producers, unlocks, quests).
 - `data.js`: products, prices, upgrades, perks, seasons and mastery tuning.
 - `network.js`: the save format, stars, savings, seeds, perks, orders and the daily gift.
-- `models.js`, `models2.js`: every mesh, built procedurally.
+- `models.js`, `models2.js`, `models3.js`: every mesh, built procedurally (`models3.js` holds the space crops, alien animals, stations, rocket, scenery and planets).
 - `world.js`: each farm's terrain and scenery.
 - `nature.js`: grass, water, sea, season and sway shaders, weather and birds.
-- `mapview.js`: the valley map.
+- `mapview.js`: the valley map and the star map.
 - `game.js`: the rules of the farm you are in.
 
 ## Android app

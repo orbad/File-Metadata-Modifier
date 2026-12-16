@@ -1,7 +1,7 @@
 // The valley network: per-farm records, stars, idle savings, valley seeds and perks,
 // product mastery, seasons, valley requests and the daily gift. Also owns the save format.
 import { G } from './state.js';
-import { FARM_DEFS, FARM_ORDER, PRODUCTS, PERKS, perkCost, MASTERY, SEASONS, SEASON_LEN, LUCK } from './data.js';
+import { FARM_DEFS, FARM_ORDER, PLANETS, PRODUCTS, PERKS, perkCost, MASTERY, SEASONS, SEASON_LEN, LUCK, TROPHIES, TROPHY_SEEDS } from './data.js';
 import { rand, randi, pick } from './util.js';
 
 export const KEY = 'cloverHollow.save.v1';
@@ -23,6 +23,8 @@ export function defaultSave() {
     perks: {},
     stats: { earned: 0, served: 0, harvested: 0, trucks: 0, sold: {}, play: 0, festivals: 0, requests: 0, seeds: 0 },
     requests: [],
+    trophies: {},
+    trophyNote: {},
     daily: { day: '', streak: 0 },
     settings: { music: true, sfx: true },
     t: Date.now(),
@@ -127,7 +129,7 @@ export function idleRate(id) {
     rate += ((PRODUCTS[last] ? PRODUCTS[last].price * masteryMul(last) : 5 * def.econ) * cap) / 18;
   }
   if (rec.unlocked.cashier) rate *= 1.15;
-  return rate * (1 + 0.1 * (rec.up.price || 0)) * luckMul() * 0.26 * (1 + 0.15 * perk('idle'));
+  return rate * (1 + 0.1 * (rec.up.price || 0)) * (1 + 0.04 * perk('fame')) * luckMul() * 0.26 * (1 + 0.15 * perk('idle')) * (FARM_DEFS[id].space ? 1 + 0.25 * perk('warp') : 1);
 }
 export const idleCapSecs = () => 3600 * (2 + perk('pockets'));
 // Bring a farm's savings up to date. The farm you are in earns live instead.
@@ -195,7 +197,7 @@ export function season() {
 export const seasonMul = (type) => (PRODUCTS[type] && PRODUCTS[type].season === season().i ? 1 + SEASONS[season().i].bonus : 1);
 export const inSeason = () => Object.keys(PRODUCTS).filter((t) => PRODUCTS[t].season === season().i && PRODUCTS[t].price > 0);
 
-// ---------- valley requests: buyers in town want goods from several farms ----------
+// ---------- valley requests: buyers in town want goods from your farms ----------
 function sellables(id) {
   const def = FARM_DEFS[id];
   const rec = G.S.farms[id];
@@ -213,10 +215,15 @@ function requestPool() {
   });
   return pool;
 }
-function makeRequest() {
+function makeRequest(want) {
   const S = G.S;
-  const pool = requestPool();
-  const taken = new Set(S.requests.flatMap((r) => r.items.map((i) => i.type)));
+  // each order wants goods from one farm: often the one you are on, usually one of your newest
+  const farms = FARM_ORDER.filter((id) => owned(id) && sellables(id).length);
+  if (!farms.length) return null;
+  const r = Math.random();
+  const home = want && farms.includes(want) ? want : r < 0.45 && farms.includes(S.farm) ? S.farm : r < 0.8 ? pick(farms.slice(-2)) : pick(farms);
+  const pool = sellables(home);
+  const taken = new Set(S.requests.flatMap((q) => q.items.map((i) => i.type)));
   let cands = pool.filter((t) => !taken.has(t));
   if (cands.length < 1) cands = pool;
   const items = [];
@@ -232,6 +239,8 @@ function makeRequest() {
   let cash = 0;
   for (const it of items) cash += Math.max(PRODUCTS[it.type].price, floor) * it.n * 1.6;
   const buyers = ['the bakery in town', 'the village school', 'the harbour inn', 'the mountain lodge', 'the autumn fair', 'the town mayor', 'a wedding party', 'the train station café', 'the library picnic', 'the lighthouse keeper'];
+  if (owned('station')) buyers.push('the space port café', 'the mission control crew');
+  if (PLANETS.some(owned)) buyers.push('an alien wedding', 'the Lumina moon base', 'a band of space tourists');
   return { id: Math.random().toString(36).slice(2, 8), who: pick(buyers), items, cash: Math.round(cash), seeds: 1 + items.length };
 }
 export const ORDERS_LEVEL = 5;
@@ -241,7 +250,23 @@ export function ensureRequests() {
   if (S.level < ORDERS_LEVEL) return;
   const kinds = new Set(requestPool()).size;
   const want = kinds >= 4 ? 3 : kinds >= 2 ? 2 : 1;
-  while (S.requests.length < want) S.requests.push(makeRequest());
+  while (S.requests.length < want) {
+    const r = makeRequest();
+    if (!r) break;
+    S.requests.push(r);
+  }
+}
+// On arriving at a farm: if no open order wants anything sold here, swap the least-started order for one that does.
+export function freshenRequests() {
+  const S = G.S;
+  if (S.level < ORDERS_LEVEL || !(S.requests || []).length) return;
+  const here = new Set(sellables(S.farm));
+  if (S.requests.some((r) => r.items.some((i) => here.has(i.type) && i.have < i.n))) return;
+  const prog = (r) => r.items.reduce((a, i) => a + i.have / i.n, 0) / r.items.length;
+  const worst = S.requests.reduce((a, r) => (prog(r) < prog(a) ? r : a));
+  if (prog(worst) > 0.5) return;
+  const fresh = makeRequest(S.farm);
+  if (fresh) S.requests[S.requests.indexOf(worst)] = fresh;
 }
 // Returns the requests completed by this sale.
 export function requestSale(type, n) {
@@ -283,3 +308,42 @@ export function claimDaily() {
 }
 
 export { rand };
+
+// ---------- trophies ----------
+export function trophyValue(id) {
+  const S = G.S, st = S.stats;
+  switch (id) {
+    case 'stars':
+      return totalStars();
+    case 'farms':
+      return FARM_ORDER.filter(owned).length;
+    case 'planets':
+      return PLANETS.filter(owned).length;
+    case 'mastery':
+      return Object.keys(st.sold || {}).reduce((a, t) => a + masteryTier(t), 0);
+    case 'clovers':
+      return S.clovers || 0;
+    case 'level':
+      return S.level || 1;
+    default:
+      return st[id] || 0;
+  }
+}
+// tiers reached, tiers already claimed, and the next goal
+export function trophy(t) {
+  const v = trophyValue(t.id);
+  let reached = 0;
+  for (const g of t.tiers) if (v >= g) reached++;
+  const claimed = Math.min((G.S.trophies && G.S.trophies[t.id]) || 0, reached);
+  return { v, reached, claimed, next: t.tiers[claimed], done: claimed >= t.tiers.length };
+}
+export const trophiesReady = () => TROPHIES.filter((t) => { const s = trophy(t); return s.reached > s.claimed; });
+export function claimTrophy(id) {
+  const t = TROPHIES.find((x) => x.id === id);
+  const s = t && trophy(t);
+  if (!s || s.reached <= s.claimed) return 0;
+  const seeds = TROPHY_SEEDS[s.claimed];
+  G.S.trophies[id] = s.claimed + 1;
+  addSeeds(seeds);
+  return seeds;
+}

@@ -34,6 +34,9 @@ export const SKINS = [0xf8d5b8, 0xeebc96, 0xd49b72, 0xa86f4a, 0x7a4e33];
 export const HAIRS = [0x3b2a20, 0x6b4226, 0xd9a35f, 0x232323, 0xb8562e, 0xe9dcc0, 0x8a5a3b];
 export const SHIRTS = [0xe76f51, 0x2a9d8f, 0xe9c46a, 0x8ab17d, 0x6d9dc5, 0xf4a261, 0xb56576, 0x9b8bd4, 0xef8fae, 0x5fa8d3];
 export const PANTS = [0x3d5a80, 0x4a4e69, 0x6b705c, 0x5e548e, 0x7f5539, 0x355070];
+// Folk from other planets.
+export const ALIEN_SKINS = [0x8fe08a, 0x9ad8f0, 0xc8a8f0, 0xf0a8d0, 0x7ad8c0, 0xf0d080, 0xa8b8ff];
+export const ALIEN_CLOTHES = [0xf08ad0, 0x6c6cf0, 0x3fd0a0, 0xf6c12d, 0x9b6cf0, 0xff9a6a, 0x4ad6f0, 0xf7f4ec];
 
 // ---------------- Items ----------------
 export const ITEM_BUILD = {
@@ -205,14 +208,14 @@ export function appleFruit() {
   return b.build();
 }
 
-export function soilGeo(w, d, rows, horizontal = true) {
+export function soilGeo(w, d, rows, horizontal = true, soil = C.soil, soilDark = C.soilDark) {
   const b = new Builder();
-  b.box(w, 0.14, d, C.soil, 0, 0.07, 0);
+  b.box(w, 0.14, d, soil, 0, 0.07, 0);
   // furrows along x
   const sp = d / rows;
   for (let r = 0; r < rows; r++) {
     const z = -d / 2 + sp * (r + 0.5);
-    b.box(w - 0.3, 0.04, sp * 0.55, C.soilDark, 0, 0.15, z);
+    b.box(w - 0.3, 0.04, sp * 0.55, soilDark, 0, 0.15, z);
   }
   // little wooden edge pegs
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(0.12, 0.3, 0.12, C.woodDark, (sx * w) / 2, 0.15, (sz * d) / 2);
@@ -248,15 +251,47 @@ export function buildCharacter(o = {}) {
   }
   // neck + head
   b.cyl(0.09, 0.1, 0.1, 6, skin, 0, 0.99, 0);
-  b.ball(0.27, 1, skin, 0, 1.24, 0, 1, 0.95, 1);
-  b.ball(0.035, 0, 0x2b2522, 0.09, 1.26, 0.245, 1, 1.25, 0.6);
-  b.ball(0.035, 0, 0x2b2522, -0.09, 1.26, 0.245, 1, 1.25, 0.6);
-  b.ball(0.045, 0, 0xf2a0a0, 0.16, 1.17, 0.2, 1, 0.6, 0.4);
-  b.ball(0.045, 0, 0xf2a0a0, -0.16, 1.17, 0.2, 1, 0.6, 0.4);
-  b.ball(0.035, 0, skin, 0, 1.2, 0.27);
+  const alien = o.alien ?? -1; // 0..3: which kind of alien, or -1 for an earthling
+  b.ball(0.27, 1, skin, 0, 1.24, 0, alien >= 0 ? 1.08 : 1, alien >= 0 ? 1.0 : 0.95, 1);
+  if (alien === 1) {
+    // one big friendly eye
+    b.ball(0.11, 1, 0xffffff, 0, 1.28, 0.2, 1, 1, 0.6);
+    b.ball(0.06, 0, 0x2b2522, 0, 1.28, 0.27, 1, 1, 0.6);
+    b.ball(0.02, 0, 0xffffff, 0.025, 1.31, 0.3);
+  } else {
+    const big = alien >= 0 ? 1.45 : 1;
+    for (const x of [0.09, -0.09]) {
+      b.ball(0.035 * big, 0, 0x2b2522, x * (alien >= 0 ? 1.1 : 1), 1.26, 0.245, 1, 1.25, 0.6);
+      if (alien >= 0) b.ball(0.014, 0, 0xffffff, x * 1.1 + 0.015, 1.29, 0.275);
+    }
+    if (alien === 3) b.ball(0.045, 0, 0x2b2522, 0, 1.38, 0.22, 1, 1.25, 0.6);
+  }
+  b.ball(0.045, 0, alien >= 0 ? 0xf7a8d8 : 0xf2a0a0, 0.16, 1.17, 0.2, 1, 0.6, 0.4);
+  b.ball(0.045, 0, alien >= 0 ? 0xf7a8d8 : 0xf2a0a0, -0.16, 1.17, 0.2, 1, 0.6, 0.4);
+  if (alien < 0) b.ball(0.035, 0, skin, 0, 1.2, 0.27);
+  if (alien >= 0 && o.hat !== 'chef') {
+    if (alien === 0 || alien === 1) {
+      // bobbly antennae
+      for (const s of [-1, 1]) {
+        if (alien === 1 && s < 0) continue;
+        const sx = alien === 1 ? 0 : s * 0.12;
+        b.cyl(0.018, 0.022, 0.32, 4, skin, sx, 1.62, -0.02, 0, 0, -sx * 1.6);
+        b.ball(0.065, 1, o.tip ?? 0xffe066, sx * 1.9, 1.8, -0.02);
+      }
+    } else if (alien === 2) {
+      // pointy ears and a little head fin
+      for (const s of [-1, 1]) b.cone(0.08, 0.3, 4, skin, s * 0.3, 1.32, -0.02, 0, 0, -s * 1.2);
+      b.cone(0.1, 0.2, 4, o.tip ?? 0xf08ad0, 0, 1.55, -0.05, 0, 0, 0, 0.4, 1, 1.4);
+    } else {
+      // two little horns
+      for (const s of [-1, 1]) b.cone(0.05, 0.16, 5, o.tip ?? 0xf6c12d, s * 0.14, 1.5, 0.02, 0.2, 0, -s * 0.4);
+    }
+  }
   // hair
   const style = o.hairStyle ?? 0;
-  if (o.hat !== 'straw' && o.hat !== 'chef') {
+  if (alien >= 0 || o.hat === 'astro') {
+    // no hair under a helmet, and aliens have none
+  } else if (o.hat !== 'straw' && o.hat !== 'chef') {
     b.ball(0.285, 1, hair, 0, 1.31, -0.04, 1, 0.82, 1);
     if (style === 1) b.ball(0.16, 1, hair, 0, 1.25, -0.3); // bun
     if (style === 2) {
@@ -280,8 +315,25 @@ export function buildCharacter(o = {}) {
   } else if (o.hat === 'sun') {
     b.cyl(0.4, 0.4, 0.03, 14, o.hatColor ?? 0xef8fae, 0, 1.42, 0);
     b.ball(0.24, 1, o.hatColor ?? 0xef8fae, 0, 1.48, 0, 1, 0.6, 1);
+  } else if (o.hat === 'astro') {
+    // open-faced space helmet: a white shell behind the face, a coloured rim and a little antenna
+    b.ball(0.335, 1, 0xf3f4f8, 0, 1.27, -0.13);
+    b.torus(0.27, 0.045, 5, 18, o.hatColor ?? 0x6c6cf0, 0, 1.25, 0.12, 0, 0, 0);
+    b.torus(0.15, 0.04, 4, 12, 0xd8dce8, 0, 0.98, 0, PI / 2, 0, 0);
+    b.cyl(0.015, 0.015, 0.25, 4, 0x8f98aa, 0.2, 1.6, -0.15, 0, 0, -0.3);
+    b.ball(0.04, 0, 0xe2453c, 0.25, 1.72, -0.15);
   }
-  if (o.backpack) {
+  if (o.hat === 'astro' && !o.apron) {
+    // suit panel with a mission patch
+    b.box(0.26, 0.2, 0.05, o.hatColor ?? 0x6c6cf0, 0, 0.75, 0.25);
+    b.ball(0.04, 0, 0xf6c12d, 0.07, 0.78, 0.28);
+  }
+  if (o.backpack && o.hat === 'astro') {
+    // air tank instead of a rucksack
+    b.box(0.38, 0.42, 0.16, 0xdfe3ec, 0, 0.78, -0.32);
+    for (const x of [-0.09, 0.09]) b.cyl(0.07, 0.07, 0.46, 8, 0xb9c2d0, x, 0.8, -0.42);
+    b.ball(0.035, 0, 0x6fe08a, 0.12, 0.98, -0.4);
+  } else if (o.backpack) {
     b.box(0.36, 0.38, 0.14, 0xa66a3e, 0, 0.76, -0.31);
     b.box(0.04, 0.9, 0.04, 0x8b5a3c, 0.17, 0.95, -0.38);
     b.box(0.04, 0.9, 0.04, 0x8b5a3c, -0.17, 0.95, -0.38);

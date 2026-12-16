@@ -10,8 +10,9 @@ import { Game } from './game.js';
 import { MapView } from './mapview.js';
 import * as M from './models.js';
 import * as M2 from './models2.js';
+import * as M3 from './models3.js';
 import { Builder, vmesh, fmt, MAT } from './util.js';
-import { PRODUCTS, UNLOCKS, FARM, useFarm, FARM_DEFS } from './data.js';
+import { PRODUCTS, UNLOCKS, FARM, useFarm, FARM_DEFS, rocketBuilt } from './data.js';
 import * as NET from './network.js';
 
 const $ = (id) => document.getElementById(id);
@@ -117,7 +118,7 @@ function renderIcons(renderer) {
   const tree = vmesh(M.appleTree());
   tree.add(vmesh(M.appleFruit()));
   add('appletree', tree, -0.5, 0.35, 0.95);
-  for (const t of ['lemon', 'chestnut']) {
+  for (const t of ['lemon', 'chestnut', 'bubblefruit', 'sunpear']) {
     const ft = vmesh(M2.fruitTreeGeo(t));
     ft.add(vmesh(M2.fruitGeo(t)));
     add(t + 'tree', ft, -0.5, 0.35, 0.95);
@@ -125,20 +126,34 @@ function renderIcons(renderer) {
   add('farmhand', M.buildCharacter({ hat: 'cap', hatColor: 0x5aa469, shirt: 0x5aa469, pants: 0x6b705c, backpack: true }).group, 0.5, 0.25, 0.95);
   add('sunhand', M.buildCharacter({ hat: 'sun', shirt: 0xe8455a, pants: 0x6b705c, backpack: true }).group, 0.5, 0.25, 0.95);
   add('chef', M.buildCharacter({ hat: 'chef', apron: true, shirt: 0xf4f1ea, pants: 0x4a4e69 }).group, 0.5, 0.25, 0.95);
+  add('astronaut', M.buildCharacter({ hat: 'astro', hatColor: 0x6c6cf0, shirt: 0xf3f4f8, pants: 0xdfe3ec, backpack: true }).group, 0.5, 0.25, 0.95);
+  add('alien', M.buildCharacter({ alien: 0, skin: M.ALIEN_SKINS[0], shirt: 0xf08ad0, pants: 0x3a3f6a, overalls: true }).group, 0.5, 0.2, 0.95);
+  add('alienchef', M.buildCharacter({ alien: 3, hat: 'chef', apron: true, skin: M.ALIEN_SKINS[2], shirt: 0xf4f1ea, pants: 0x4a4e69 }).group, 0.5, 0.25, 0.95);
   add('kitchen', vmesh(M.kitchenGeo()), -0.5, 0.55, 0.95);
   add('oven', vmesh(M.ovenGeo()), -0.5, 0.45, 0.95);
   add('press', vmesh(M.pressGeo()), -0.5, 0.4, 0.95);
-  for (const id of ['kettle', 'stand', 'smoker', 'stewpot', 'loom', 'vat', 'gpress', 'roaster', 'griddle']) add(id, vmesh(M2.convGeo(id)), -0.5, 0.45, 0.95);
-  for (const model of ['pier', 'sheep', 'cows', 'logs', 'maple']) {
+  const convIds = ['kettle', 'stand', 'smoker', 'stewpot', 'loom', 'vat', 'gpress', 'roaster', 'griddle', 'soda', 'dryer', 'bakery', 'jampot', 'starloom', 'sorbet', 'noodlebar', 'teabar', 'parfaitbar', 'candypress', 'still', 'cutter'];
+  for (const id of convIds) add(id, vmesh(M2.convGeo(id)), -0.5, 0.45, 0.95);
+  const models = ['pier', 'sheep', 'cows', 'logs', 'maple', 'henDome', 'starHive', 'fluffles', 'grotto', 'jellies', 'puffers', 'rollers', 'moths'];
+  for (const model of models) {
     const g = vmesh(M2.producerGeo(model));
     const an = M2.PROD_ANIMALS[model];
     if (an) {
+      const lift = { fly: 1.3, float: 0.8, bob: 0.3 }[an[4]] || 0;
       for (let i = 0; i < 2; i++) {
-        const a = vmesh(an[0] === 'sheep' ? M2.sheepGeo() : M2.cowGeo());
-        a.position.set(i ? 0.9 : -0.8, 0, i ? 0.5 : -0.2);
+        const a = vmesh(M2.ANIMAL_GEOS[an[0]]());
+        a.position.set(i ? 0.9 : -0.8, lift, i ? 0.5 : -0.2);
         a.rotation.y = i ? -0.6 : 0.7;
+        if (an[0] !== 'sheep' && an[0] !== 'cow') a.scale.setScalar(1.6);
         g.add(a);
       }
+    }
+    const water = M3.PROD_WATER[model];
+    if (water) {
+      const w = new THREE.Mesh(new THREE.CircleGeometry(water[0], 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7fd0ea }));
+      w.scale.x = water[2];
+      w.position.set(water[3], water[1], water[4]);
+      g.add(w);
     }
     if (model === 'pier') {
       const boat = vmesh(M2.boatGeo(0xe8455a, false));
@@ -148,6 +163,7 @@ function renderIcons(renderer) {
     add('p_' + model, g, -0.5, model === 'pier' ? 0.7 : 0.5, 0.95);
   }
   add('truck', vmesh(M.truckGeo()), -2.3, 0.4, 1.0);
+  add('hovertruck', vmesh(M3.hoverTruckGeo()), -2.3, 0.4, 1.0);
   add('chicken', vmesh(M.chickenGeo()), 0.7, 0.3, 0.95);
   add('register', vmesh(M.registerGeo()), -0.4, 0.45, 0.95);
   add('flowers', vmesh(M.flowersDecorGeo()), -0.4, 0.6, 0.95);
@@ -165,6 +181,25 @@ function renderIcons(renderer) {
     if (kind === 'cabin') g.add(new THREE.Mesh(M2.cabinWindows(), yellow));
     add(kind, g, -0.4, kind === 'rink' ? 0.8 : 0.45, 0.95);
   }
+  // decorations of the space farms
+  for (const kind of ['dish', 'biodome', 'rocket', 'moonflowers', 'glowpond', 'moongate', 'bubbler', 'shellstage', 'coralarch', 'crystalgarden', 'ringfountain', 'observatory']) {
+    const g = vmesh(M2.decorGeo(kind));
+    if (kind === 'dish') {
+      const h = vmesh(M3.dishHeadGeo());
+      h.position.y = 2.05;
+      g.add(h);
+    }
+    if (kind === 'rocket') g.add(vmesh(M3.rocketParts()));
+    if (kind === 'ringfountain') {
+      const r = vmesh(M3.floatRingGeo());
+      r.position.y = 2.6;
+      g.add(r);
+    }
+    add(kind, g, -0.4, kind === 'glowpond' || kind === 'shellstage' ? 0.75 : 0.4, 0.95);
+  }
+  const rk = vmesh(M3.rocketParts());
+  rk.rotation.z = -0.5;
+  add('rocketship', rk, -0.3, 0.2, 1.0);
   const boat = vmesh(M2.boatGeo());
   const sail = vmesh(M2.sailGeo());
   sail.position.set(0, 0.5, 0);
@@ -196,6 +231,8 @@ function renderIcons(renderer) {
   add('drop', vmesh(ib.drop.build()), -0.3, 0.25, 0.95);
   add('seeds', vmesh(ib.seeds.build()), -0.35, 0.2, 0.95);
   add('map', vmesh(ib.map.build()), -0.3, 0.75, 0.95);
+  add('trophy', vmesh(M3.trophyGeo()), -0.3, 0.2, 0.95);
+  add('planet', vmesh(M3.planetIconGeo()), -0.3, 0.35, 0.95);
   add('book', vmesh(ib.book.build()), -0.5, 0.7, 0.95);
   G.iconURL.up_cap = G.iconURL.basket;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -280,6 +317,13 @@ function buildFarm(id) {
   G.game.build();
   updateWeather(0, FARM.biome, NET.season().i, true);
   resize();
+  mapButton();
+}
+// On another planet the map button opens the star map.
+function mapButton() {
+  if (!G.iconURL || !FARM) return;
+  $('mapIcon').src = FARM.space ? G.iconURL.planet : G.iconURL.map;
+  $('btnMap').querySelector('em').textContent = FARM.space ? 'Stars' : 'Valley';
 }
 
 /** Travel: saves this farm, builds the next one and hands over its savings at the register. */
@@ -288,13 +332,17 @@ export function travelTo(id) {
   G.travelling = true;
   G.game.save();
   const fade = $('fade');
-  $('fadeText').textContent = `Off to ${FARM_DEFS[id].name}…`;
-  $('fadeIcon').src = G.iconURL[FARM_DEFS[id].start.shelf] || '';
+  // a rocket flight when the trip leaves or reaches another planet
+  const flight = !!(FARM_DEFS[id].space || FARM_DEFS[G.S.farm].space);
+  fade.classList.toggle('space', flight);
+  $('fadeText').textContent = flight ? `Flying to ${FARM_DEFS[id].name}…` : `Off to ${FARM_DEFS[id].name}…`;
+  $('fadeIcon').src = (flight ? G.iconURL.rocketship : G.iconURL[FARM_DEFS[id].start.shelf]) || '';
   fade.hidden = false;
   fade.classList.remove('out');
   void fade.offsetWidth;
   fade.classList.add('on');
-  G.audio.travel();
+  if (flight) G.audio.launch();
+  else G.audio.travel();
   setTimeout(() => {
     NET.settle(id);
     const prev = G.S.farm;
@@ -303,6 +351,7 @@ export function travelTo(id) {
     G.started = false;
     NET.settle(prev);
     buildFarm(id);
+    NET.freshenRequests();
     G.started = true;
     const bank = Math.round(G.F.bank || 0);
     G.F.bank = 0;
@@ -321,7 +370,7 @@ export function travelTo(id) {
         G.ui.toast(`${FARM.name} saved ${fmt(bank)} for you · pick it up at the register`, 'good');
       }, 900);
     }
-  }, 520);
+  }, flight ? 1100 : 520);
 }
 
 async function start(hot) {
@@ -347,7 +396,7 @@ async function start(hot) {
     $('cashIcon').src = G.iconURL.bill;
     $('btnUpIcon').src = G.iconURL.basket;
     $('luckIcon').src = G.iconURL.clover;
-    $('mapIcon').src = G.iconURL.map;
+    mapButton();
     $('bookIcon').src = G.iconURL.seeds;
     enhance(MAT.vc);
     enhance(MAT.scene, { season: true });
@@ -385,7 +434,7 @@ async function start(hot) {
     requestAnimationFrame(frame);
     G.ready = true;
     window.__farm = G;
-    window.__net = Object.assign({ FARM_DEFS }, NET);
+    window.__net = Object.assign({ FARM_DEFS, rocketBuilt }, NET);
   } catch (err) {
     console.error(err);
     $('loading').textContent = 'Sorry, the farm could not start on this device. Reloading the page may help.';
@@ -479,6 +528,8 @@ function setupTitle() {
     if (S.migrated) {
       delete S.migrated;
       setTimeout(() => G.ui.openWelcome2(), 900);
+    } else if (!S.seen3 && NET.owned('grove')) {
+      setTimeout(() => G.ui.openWelcome3(), 900);
     } else if (S.level >= 3) {
       const gift = NET.claimDaily();
       if (gift) setTimeout(() => G.ui.openDaily(gift), 900);

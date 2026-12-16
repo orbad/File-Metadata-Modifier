@@ -252,6 +252,10 @@ const GRASS = {
   coast: [0x5e9f45, 0xb2dc7a, 0.8],
   alpine: [0x5f8a62, 0xb9d2b4, 0.45],
   autumn: [0x8a9a3f, 0xd8c060, 0.85],
+  station: [0x7a9a4a, 0xc8d890, 0.7],
+  lumina: [0x5a5ab8, 0xb8a8ff, 0.8],
+  bubble: [0x3fb08a, 0x9ff0d0, 0.35],
+  crystal: [0x5a9a8a, 0xa8e0d0, 0.3],
 };
 export function buildGrass(scene, isFree, avoid = [], biome = 'meadow') {
   const [gBase, gTip, dens] = GRASS[biome] || GRASS.meadow;
@@ -335,6 +339,10 @@ const WEATHER = {
   leaves: { n: 90, cols: [0xe8662f, 0xf6a531, 0xc9452e, 0xf2c84b], fall: 0.9, size: 0.16 },
   petals: { n: 70, cols: [0xffc4d6, 0xffe0ea, 0xffffff], fall: 0.55, size: 0.11 },
   snow: { n: 260, cols: [0xffffff, 0xf2f7ff], fall: 1.1, size: 0.07 },
+  // off-world: glowing spores and bubbles drift up, crystal glitter sparkles down
+  spores: { n: 130, cols: [0x9af0ff, 0xf7c8f0, 0xfff0a0, 0xc8b8ff], fall: -0.35, size: 0.08, rise: true },
+  bubbles: { n: 90, cols: [0xffe0f0, 0xd8f4ff, 0xffffff], fall: -0.5, size: 0.14, rise: true },
+  glitter: { n: 150, cols: [0x9ff8f0, 0xe0d0ff, 0xfff3c0, 0xffffff], fall: 0.25, size: 0.06 },
 };
 class Weather {
   constructor(scene) {
@@ -380,10 +388,10 @@ class Weather {
     const t = G.time;
     for (let i = 0; i < n; i++) {
       const p = this.p[i];
-      if (p.y < 0 || Math.abs(p.x - cx) > 20 || Math.abs(p.z - cz) > 17) {
+      if (p.y < 0 || p.y > 9.5 || Math.abs(p.x - cx) > 20 || Math.abs(p.z - cz) > 17) {
         p.x = cx + rand(-19, 19);
         p.z = cz + rand(-16, 12);
-        p.y = p.y < -0.5 ? rand(0.5, 9) : rand(7, 9);
+        p.y = p.y < -0.5 ? rand(0.5, 9) : W.rise ? rand(0, 1) : rand(7, 9);
       }
       const sway = Math.sin(t * 1.3 * p.sp + p.ph);
       p.y -= W.fall * p.sp * dt;
@@ -391,7 +399,7 @@ class Weather {
       p.z += Math.cos(t * 0.9 + p.ph) * 0.25 * dt;
       p.rx += dt * 2.1 * p.sp;
       p.ry += dt * 1.4;
-      const s = W.size * (this.kind === 'snow' ? 1 : 0.8 + 0.4 * Math.abs(sway));
+      const s = W.size * (this.kind === 'snow' || W.rise ? 1 : 0.8 + 0.4 * Math.abs(sway)) * (this.kind === 'glitter' ? 0.6 + 0.6 * Math.abs(Math.sin(t * 5 + p.ph)) : 1);
       this.q.setFromEuler(this.e.set(p.rx, p.ry, sway));
       this.m.compose(this.v.set(p.x, p.y, p.z), this.q, this.s.set(s, s, s));
       this.mesh.setMatrixAt(i, this.m);
@@ -419,6 +427,15 @@ const LOOKS = {
     { snow: 0.62, autumn: 0.35, fx: 'snow' },
     { snow: 0.9, fx: 'snow', sky: 0xe6eef8 },
   ],
+  station: [
+    { bloom: 0.6, fx: 'petals' },
+    { fx: null },
+    { autumn: 0.5, fx: 'leaves', sky: 0xf2dcc2 },
+    { snow: 0.55, fx: 'snow', sky: 0xdfe9f5 },
+  ],
+  lumina: [{ bloom: 0.35, fx: 'spores' }, { fx: 'spores' }, { fx: 'spores', sky: 0xd8b0e8 }, { fx: 'spores', sky: 0xb8b8f0 }],
+  bubble: [{ fx: 'bubbles' }, { fx: 'bubbles' }, { fx: 'bubbles', sky: 0xffd8c8 }, { fx: 'bubbles', sky: 0xe8d8f8 }],
+  crystal: [{ fx: 'glitter' }, { fx: 'glitter', sky: 0xb8f0e8 }, { fx: 'glitter', sky: 0xf0e0c0 }, { fx: 'glitter', sky: 0xc8d8f0 }],
   autumn: [
     { autumn: 0.55, bloom: 0.3, fx: 'leaves' },
     { autumn: 0.65, fx: 'leaves' },
@@ -440,7 +457,7 @@ export function updateWeather(dt, biome, seasonIdx, instant = false) {
   if (weather) {
     weather.set(L.fx || null);
     weather.amount = weather.amount || 0;
-    const want = L.fx ? (G.night > 0.5 && L.fx !== 'snow' ? 0.4 : 1) : 0;
+    const want = L.fx ? (G.night > 0.5 && (L.fx === 'petals' || L.fx === 'leaves') ? 0.4 : 1) : 0;
     weather.amount += (want - weather.amount) * (instant ? 1 : 1 - Math.exp(-dt * 0.5));
     weather.update(dt, weather.amount);
   }

@@ -1,12 +1,12 @@
 // Player, farmhands and visiting shoppers.
 import * as THREE from 'three';
 import { G } from './state.js';
-import { buildCharacter, disposeCharacter, SKINS, HAIRS, SHIRTS, PANTS, buildDog, kennelGeo } from './models.js';
+import { buildCharacter, disposeCharacter, SKINS, HAIRS, SHIRTS, PANTS, ALIEN_SKINS, ALIEN_CLOTHES, buildDog, kennelGeo } from './models.js';
 import { Stack, getItem, releaseItem } from './containers.js';
 import { collide } from './world.js';
 import { popIn } from './entities.js';
 import { angleLerp, clamp, rand, randi, pick, damp, vmesh, MAT } from './util.js';
-import { PRODUCTS, SIDEWALK_Z, COOP, KENNEL, CASH_POS } from './data.js';
+import { PRODUCTS, SIDEWALK_Z, COOP, KENNEL, CASH_POS, FARM } from './data.js';
 import { perk } from './network.js';
 
 const _v = new THREE.Vector3();
@@ -49,7 +49,9 @@ function walkTo(a, tx, tz, dt, tol = 0.15, useCollide = true) {
 // ---------------- Player ----------------
 export class Player {
   constructor() {
-    this.ch = buildCharacter({ overalls: true, hat: 'straw', backpack: true, shirt: 0xf6f1e4, pants: 0x3f7cc4, skin: SKINS[1], hair: HAIRS[1] });
+    // off-world (and at the launch site) you wear a space helmet
+    const space = FARM && (FARM.space || FARM.crew === 'astro');
+    this.ch = buildCharacter({ overalls: true, hat: space ? 'astro' : 'straw', hatColor: 0x58b947, backpack: true, shirt: 0xf6f1e4, pants: 0x3f7cc4, skin: SKINS[1], hair: HAIRS[1] });
     this.group = this.ch.group;
     G.scene.add(this.group);
     this.pos = new THREE.Vector3(0, 0, -4);
@@ -63,7 +65,7 @@ export class Player {
     this.ring = null;
   }
   cap() {
-    return 6 + 2 * (G.S.up.cap || 0);
+    return 6 + 2 * (G.S.up.cap || 0) + 3 * perk('carry');
   }
   get speed() {
     return 5.4 * (1 + 0.07 * (G.S.up.speed || 0));
@@ -138,16 +140,7 @@ export class Helper {
   constructor(def, animate) {
     this.def = def;
     const chef = def.look === 'chef';
-    this.ch = buildCharacter({
-      hat: chef ? 'chef' : def.hat || 'cap',
-      hatColor: def.shirt,
-      shirt: def.shirt,
-      pants: chef ? 0x4a4e69 : 0x6b705c,
-      apron: chef,
-      skin: pick(SKINS),
-      hair: pick(HAIRS),
-      backpack: !chef,
-    });
+    this.ch = buildCharacter(crewLook(def, chef));
     this.group = this.ch.group;
     G.scene.add(this.group);
     const start = resolve(def.route[0][0]);
@@ -260,20 +253,56 @@ export class Helper {
   }
 }
 
+// What a helper looks like on this farm: farm folk in the valley, astronauts at the
+// launch site and aliens on the planets.
+export function crewLook(def, chef) {
+  const crew = FARM && FARM.crew;
+  if (crew === 'alien') {
+    const kind = randi(0, 3);
+    return {
+      alien: kind,
+      tip: pick([0xffe066, 0x9af0ff, 0xf08ad0]),
+      hat: chef ? 'chef' : null,
+      shirt: def.shirt,
+      pants: chef ? 0x4a4e69 : pick([0x5e548e, 0x355070, 0x3a3f6a]),
+      apron: chef,
+      overalls: !chef && Math.random() < 0.5,
+      skin: pick(ALIEN_SKINS),
+      backpack: false,
+    };
+  }
+  if (crew === 'astro' && !chef) return { hat: 'astro', hatColor: def.shirt, shirt: 0xf3f4f8, pants: 0xdfe3ec, skin: pick(SKINS), hair: pick(HAIRS), backpack: true };
+  return {
+    hat: chef ? 'chef' : def.hat || 'cap',
+    hatColor: def.shirt,
+    shirt: def.shirt,
+    pants: chef ? 0x4a4e69 : 0x6b705c,
+    apron: chef,
+    skin: pick(SKINS),
+    hair: pick(HAIRS),
+    backpack: !chef,
+  };
+}
+function shopperLook() {
+  const crew = FARM && FARM.crew;
+  // on the planets most shoppers are locals, with the odd astronaut tourist
+  if (crew === 'alien' && Math.random() < 0.85) return { alien: randi(0, 3), tip: pick([0xffe066, 0x9af0ff, 0xf08ad0, 0x6fe08a]), skin: pick(ALIEN_SKINS), shirt: pick(ALIEN_CLOTHES), pants: pick(ALIEN_CLOTHES), overalls: Math.random() < 0.3 };
+  if (crew === 'alien' || (crew === 'astro' && Math.random() < 0.35)) return { hat: 'astro', hatColor: pick(ALIEN_CLOTHES), shirt: 0xf3f4f8, pants: 0xdfe3ec, skin: pick(SKINS), hair: pick(HAIRS) };
+  return {
+    skin: pick(SKINS),
+    hair: pick(HAIRS),
+    shirt: pick(SHIRTS),
+    pants: pick(PANTS),
+    hairStyle: randi(0, 3),
+    hat: pick([null, null, null, 'sun', 'cap']),
+    hatColor: pick([0xef8fae, 0xe9c46a, 0x2a9d8f, 0x9b8bd4]),
+  };
+}
+
 // ---------------- Shopper ----------------
 export class Customer {
   constructor(shelf, want, startX = 0) {
-    const hats = [null, null, null, 'sun', 'cap'];
-    const hat = pick(hats);
-    this.ch = buildCharacter({
-      skin: pick(SKINS),
-      hair: pick(HAIRS),
-      shirt: pick(SHIRTS),
-      pants: pick(PANTS),
-      hairStyle: randi(0, 3),
-      hat,
-      hatColor: pick([0xef8fae, 0xe9c46a, 0x2a9d8f, 0x9b8bd4]),
-    });
+    this.ch = buildCharacter(shopperLook());
     this.group = this.ch.group;
     G.scene.add(this.group);
     this.fromLeft = Math.random() < 0.5;
