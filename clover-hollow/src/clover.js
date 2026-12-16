@@ -5,7 +5,8 @@ import { G } from './state.js';
 import { cloverGeo } from './models.js';
 import { vmesh, rand, clamp, fmt } from './util.js';
 import { free } from './world.js';
-import { LUCK, UNLOCKS } from './data.js';
+import { LUCK, UNLOCKS, FARM } from './data.js';
+import { perk } from './network.js';
 
 const _v = new THREE.Vector3();
 const MAX = 3;
@@ -97,7 +98,7 @@ export class Clovers {
     const S = G.S;
     const tierBefore = luckTier();
     S.clovers = (S.clovers || 0) + 1;
-    const reward = Math.round((12 + 5 * S.level) * G.game.priceMul());
+    const reward = Math.round((12 + 5 * S.level) * FARM.econ * G.game.priceMul() * (1 + 0.25 * perk('fortune')));
     const at = _v.set(c.x, 1.2, c.z).clone();
     G.fx.fly(c.group, c.group.position.clone().setY(0.4), () => _v.set(G.player.pos.x, 1.6, G.player.pos.z), 0.45, 1.4, (m) => {
       G.scene.remove(m);
@@ -119,7 +120,7 @@ export class Clovers {
     if (!G.started) return;
     this.t -= dt;
     if (this.t <= 0) {
-      this.t = rand(40, 75);
+      this.t = rand(40, 75) * (1 - 0.15 * perk('fortune'));
       this.spawn();
     }
     const P = G.player.pos;

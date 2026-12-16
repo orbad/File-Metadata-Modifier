@@ -1,7 +1,7 @@
-// Game rules: interactions, economy, quests, unlocks, saving.
+// Game rules: interactions, economy, quests, unlocks and saving, for the farm being played.
 import * as THREE from 'three';
 import { G } from './state.js';
-import { Field, Shelf, Converter, CashPile, Pad, Truck, Coop, Decor, Apiary, padIcon, updatePops, popIn } from './entities.js';
+import { Field, Shelf, Converter, CashPile, Pad, Truck, Coop, Decor, Apiary, Producer, padIcon, updatePops, popIn } from './entities.js';
 import { Player, Helper, Customer, Dog } from './actors.js';
 import { Clovers, luckMul } from './clover.js';
 import { getItem, releaseItem } from './containers.js';
@@ -9,46 +9,16 @@ import { buildCharacter } from './models.js';
 import * as M from './models.js';
 import { rand, randi, pick, clamp, fmt, vmesh, Builder } from './util.js';
 import { updateSky, updateCamera, updateAmbient } from './world.js';
-import { updateNature } from './nature.js';
+import { updateNature, updateWeather } from './nature.js';
 import {
-  PRODUCTS, FIELDS, SHELF_X, CONVERTERS, CASH_POS, COMPOST_POS, COOP, DOCK, UNLOCKS, UNLOCK, QUESTS, UPGRADES,
-  upgradeCost, xpForLevel, REGISTER_POS, APIARY, FESTIVAL,
+  PRODUCTS, FIELDS, SHELF_X, CONVERTERS, PRODUCERS, CASH_POS, COMPOST_POS, COOP, DOCK, UNLOCKS, UNLOCK, QUESTS, UPGRADES,
+  upgradeCost, xpForLevel, REGISTER_POS, APIARY, FESTIVAL, FARM,
 } from './data.js';
+import * as NET from './network.js';
 
-const KEY = 'cloverHollow.save.v1';
 const _v = new THREE.Vector3();
 const d2 = (a, x, z) => (a.x - x) ** 2 + (a.z - z) ** 2;
-
-export function defaultSave() {
-  return {
-    v: 1,
-    cash: 0,
-    xp: 0,
-    level: 1,
-    unlocked: {},
-    padPaid: {},
-    up: {},
-    quest: { i: 0, prog: 0, gen: null },
-    stats: { earned: 0, served: 0, harvested: 0, trucks: 0, sold: {}, play: 0 },
-    world: null,
-    truck: null,
-    settings: { music: true, sfx: true },
-    t: Date.now(),
-    seen: false,
-  };
-}
-
-export function loadSave(hot) {
-  if (hot && hot.v === 1 && hot.unlocked) return hot;
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const s = JSON.parse(raw);
-      if (s && s.v === 1) return Object.assign(defaultSave(), s);
-    }
-  } catch (e) {}
-  return defaultSave();
-}
+const E = () => FARM.econ;
 
 export class Game {
   constructor() {
@@ -58,7 +28,7 @@ export class Game {
     this.fullHintT = 0;
     this.cashierT = 0;
     this.questTarget = null;
-    this.rainT = rand(150, 260);
+    this.rainT = rand(150, 260) * (1 - 0.2 * NET.perk('rain'));
     this.nearSpawn = 2;
     this.rainLeft = 0;
     this.festT = rand(...FESTIVAL.first);
@@ -70,13 +40,16 @@ export class Game {
   // ---------- setup ----------
   build() {
     const S = G.S;
+    const F = G.F;
     G.cash = new CashPile();
-    G.fields.carrot = new Field('carrot', false);
-    G.shelves.carrot = new Shelf('carrot', false);
+    G.fields[FARM.start.field] = new Field(FARM.start.field, false);
+    G.shelves[FARM.start.shelf] = new Shelf(FARM.start.shelf, false);
     G.player = new Player();
     G.clovers = new Clovers();
-    for (const def of UNLOCKS) if (S.unlocked[def.id]) this.applyUnlock(def, false);
-    for (const def of UNLOCKS) if (!S.unlocked[def.id]) this.wildPatch(def);
+    for (const def of UNLOCKS) if (F.unlocked[def.id]) this.applyUnlock(def, false);
+    for (const def of UNLOCKS) if (!F.unlocked[def.id]) this.wildPatch(def);
+    // the farm dog goes wherever you go
+    if (!G.dog && this.hasDog()) G.dog = new Dog(false);
     this.restoreWorld();
     this.buildGuides();
     this.refreshPads();
@@ -107,6 +80,10 @@ export class Game {
     this.arrow.visible = this.marker.visible = false;
   }
 
+  hasDog() {
+    return !!(G.S.farms.hollow && G.S.farms.hollow.unlocked.dog);
+  }
+
   padPos(def) {
     if (def.pad) return def.pad;
     if (def.kind === 'field') return [FIELDS[def.type].cx, FIELDS[def.type].cz];
@@ -133,8 +110,14 @@ export class Game {
       cx = COOP.x; cz = COOP.z; hw = 3.2; hd = 2.6;
     } else if (def.kind === 'hive') {
       cx = APIARY.x; cz = APIARY.z - 0.3; hw = 2.5; hd = 1.5;
+    } else if (def.kind === 'prod') {
+      const pd = PRODUCERS[def.prod];
+      if (pd.model === 'pier') return;
+      cx = pd.x; cz = pd.z; hw = pd.area[0]; hd = pd.area[1];
     } else if (def.kind === 'decor') {
-      cx = def.pad[0]; cz = def.pad[1]; hw = def.decor === 'pond' ? 3.4 : 2.2; hd = def.decor === 'pond' ? 2.6 : 2.0;
+      const wide = def.decor === 'pond' || def.decor === 'rink' || def.decor === 'lanterns';
+      cx = def.pad[0]; cz = def.pad[1]; hw = wide ? 3.4 : 2.2; hd = wide ? 2.6 : 2.0;
+      if (def.decor === 'boat' || def.decor === 'umbrellas' || def.decor === 'lighthouse') return;
     } else return;
     const [px, pz] = this.padPos(def);
     let n = Math.round(hw * hd * 2.2);
@@ -167,8 +150,8 @@ export class Game {
 
   refreshPads() {
     for (const def of UNLOCKS) {
-      if (G.S.unlocked[def.id] || G.pads[def.id]) continue;
-      if (!def.req.every((r) => G.S.unlocked[r])) continue;
+      if (G.F.unlocked[def.id] || G.pads[def.id]) continue;
+      if (!def.req.every((r) => G.F.unlocked[r])) continue;
       G.pads[def.id] = new Pad(def, this.padPos(def));
     }
   }
@@ -198,7 +181,10 @@ export class Game {
         G.apiary = new Apiary(animate);
         break;
       case 'pet':
-        G.dog = new Dog(animate);
+        if (!G.dog) G.dog = new Dog(animate);
+        break;
+      case 'prod':
+        G.prods[def.prod] = new Producer(def.prod, animate);
         break;
       case 'cashier': {
         const ch = buildCharacter({ shirt: 0xe76f51, pants: 0x355070, hat: 'cap', hatColor: 0xe76f51, skin: M.SKINS[2], hair: M.HAIRS[0], apron: true });
@@ -219,11 +205,11 @@ export class Game {
   }
 
   unlock(id) {
-    const S = G.S;
+    const F = G.F;
     const def = UNLOCK[id];
-    if (S.unlocked[id]) return;
-    S.unlocked[id] = true;
-    delete S.padPaid[id];
+    if (F.unlocked[id]) return;
+    F.unlocked[id] = true;
+    delete F.padPaid[id];
     const pad = G.pads[id];
     if (pad) {
       pad.remove();
@@ -235,19 +221,36 @@ export class Game {
     G.fx.confetti(_v.set(x, 0.6, z), 50);
     G.audio.unlock();
     G.ui.toast(`${def.name} is ready!`, 'good');
-    this.addXP(Math.round(8 + def.cost * 0.12));
+    this.addXP(Math.round(8 + (def.cost / E()) * 0.12));
     this.event('unlock', id, 1);
     this.refreshPads();
+    if (def.kind === 'shelf') NET.ensureRequests();
+    const star = NET.checkStars(FARM.id);
+    if (star) {
+      setTimeout(() => {
+        G.ui.starToast(FARM.name, star);
+        G.audio.fanfare();
+        G.fx.confetti(_v.set(G.player.pos.x, 2, G.player.pos.z), 70);
+      }, 900);
+    }
     this.save();
   }
 
   // ---------- economy ----------
   priceMul() {
-    return (1 + 0.1 * (G.S.up.price || 0)) * luckMul();
+    return (1 + 0.1 * (G.F.up.price || 0)) * luckMul();
+  }
+  // Per-product extras: mastery, the season and the evening golden hour.
+  productMul(type) {
+    return NET.masteryMul(type) * NET.seasonMul(type) * this.goldenHour();
+  }
+  goldenHour() {
+    const t = G.dayT || 0;
+    return t > 0.57 && t < 0.67 ? 1.1 : 1;
   }
   charm() {
     let c = 0;
-    for (const def of UNLOCKS) if (def.charm && G.S.unlocked[def.id]) c += def.charm;
+    for (const def of UNLOCKS) if (def.charm && G.F.unlocked[def.id]) c += def.charm;
     return c;
   }
   addXP(n) {
@@ -258,10 +261,17 @@ export class Game {
       S.xp -= need;
       S.level++;
       need = xpForLevel(S.level);
-      const bonus = 15 * S.level + 4 * S.level * S.level;
+      const bonus = Math.round((15 * S.level + 4 * S.level * S.level) * Math.pow(E(), 0.8));
       S.cash += bonus;
+      const seeds = S.level % 5 === 0 ? 3 : 1;
+      NET.addSeeds(seeds);
       G.ui.bumpCash();
-      G.ui.levelBanner(S.level, bonus);
+      G.ui.levelBanner(S.level, bonus, seeds);
+      if (S.level === NET.ORDERS_LEVEL) {
+        NET.ensureRequests();
+        setTimeout(() => G.ui.toast('The market town sends its first orders · see the Almanac', 'good'), 2800);
+      }
+      G.ui.refreshHud();
       G.audio.level();
       G.fx.confetti(_v.set(G.player.pos.x, 1.5, G.player.pos.z), 60);
     }
@@ -269,24 +279,37 @@ export class Game {
   earn(amount, at, cls = '') {
     G.S.cash += amount;
     G.S.stats.earned += amount;
+    G.F.earned = (G.F.earned || 0) + amount;
     G.ui.bumpCash();
     if (at) G.ui.floatText('+' + fmt(amount), at, cls);
   }
   purchase(c) {
     const price = PRODUCTS[c.type].price;
     const fest = this.festLeft > 0 ? FESTIVAL.pay : 1;
-    const amount = Math.max(1, Math.round(c.want * price * this.priceMul() * (1 + this.charm() * 0.05) * fest));
+    const amount = Math.max(1, Math.round(c.want * price * this.priceMul() * this.productMul(c.type) * (1 + this.charm() * 0.05) * fest));
     const from = _v.set(c.pos.x, 1.6, c.pos.z).clone();
     G.cash.add(amount, from);
     const S = G.S;
     S.stats.served++;
+    const tierBefore = NET.masteryTier(c.type);
     S.stats.sold[c.type] = (S.stats.sold[c.type] || 0) + c.want;
     if (d2(G.player.pos, c.pos.x, c.pos.z) < 200) G.audio.sold();
-    this.addXP(Math.max(1, Math.round(amount * 0.3)));
+    this.addXP(Math.max(1, Math.round((amount / E()) * 0.3)));
     this.event('sell', c.type, c.want);
+    const tier = NET.masteryTier(c.type);
+    if (tier > tierBefore) {
+      NET.addSeeds(2);
+      G.ui.toast(`${PRODUCTS[c.type].name} mastery ${tier}! They sell for ${Math.round(tier * 6)}% more`, 'good');
+    }
+    for (const r of NET.requestSale(c.type, c.want)) {
+      this.earn(r.cash, _v.set(G.player.pos.x, 2.4, G.player.pos.z).clone(), 'big');
+      NET.addSeeds(r.seeds);
+      G.ui.toast(`Order for ${r.who} done! +${fmt(r.cash)} and ${r.seeds} seeds`, 'good');
+      G.audio.fanfare();
+    }
   }
   golden(type, at) {
-    const bonus = Math.round(((PRODUCTS[type].price || 4) * 5 + 5) * this.priceMul());
+    const bonus = Math.round(((PRODUCTS[type].price || 4 * E()) * 5 + 5 * E()) * this.priceMul());
     this.earn(bonus, at.clone().setY(1.4), 'gold');
     G.audio.coin();
     G.fx.burst(at, [0xffe066, 0xffd23f, 0xffffff], 14, 2.5, 4, 0.1, 1);
@@ -299,20 +322,21 @@ export class Game {
     G.audio.honk();
     G.ui.toast(`Order delivered! +${fmt(reward)}`, 'good');
     G.S.stats.trucks++;
-    this.addXP(Math.round(reward * 0.25));
+    this.addXP(Math.round((reward / E()) * 0.25));
     this.event('truck', null, 1);
   }
   buyUpgrade(id) {
     const u = UPGRADES.find((x) => x.id === id);
-    const l = G.S.up[id] || 0;
+    const up = u.scope === 'farm' ? G.F.up : G.S.up;
+    const l = up[id] || 0;
     if (l >= u.max) return false;
-    const cost = upgradeCost(u, l);
+    const cost = upgradeCost(u, l, E());
     if (G.S.cash < cost) return false;
     G.S.cash -= cost;
-    G.S.up[id] = l + 1;
+    up[id] = l + 1;
     G.audio.unlock();
     G.fx.confetti(_v.set(G.player.pos.x, 1.6, G.player.pos.z), 30);
-    this.addXP(Math.round(5 + cost * 0.1));
+    this.addXP(Math.round(5 + (cost / (u.scope === 'farm' ? E() : 1)) * 0.1));
     this.event('upgrade', id, 1);
     this.save();
     return true;
@@ -322,7 +346,8 @@ export class Game {
   questDef(i) {
     if (i < QUESTS.length) return QUESTS[i];
     const S = G.S;
-    if (S.quest.gen && S.quest.gen.i === i) return S.quest.gen;
+    const Q = G.F.quest;
+    if (Q.gen && Q.gen.i === i) return Q.gen;
     let q;
     const pads = Object.values(G.pads).map((p) => p.def).sort((a, b) => a.cost - b.cost);
     const shelves = Object.keys(G.shelves);
@@ -335,7 +360,7 @@ export class Game {
       q = { t: 'sell', item: t, n, text: `Sell ${n} ${PRODUCTS[t].plural}` };
     }
     q.i = i;
-    S.quest.gen = q;
+    Q.gen = q;
     return q;
   }
   questText(q) {
@@ -348,18 +373,21 @@ export class Game {
       if (d.kind === 'expand') return `Make the ${d.type} field bigger`;
       if (d.kind === 'field') return `Unlock the ${n}`;
       if (d.kind === 'pet') return 'Adopt a farm dog';
+      if (d.kind === 'prod') return `Build the ${n}`;
       return `Build the ${n}`;
     }
     if (q.t === 'truck') return q.n > 1 ? `Fill ${q.n} truck orders` : 'Fill a truck order';
     return '';
   }
   questReward(q) {
-    if (q.t === 'unlock') return Math.round(UNLOCK[q.id].cost * 0.25 + 5);
+    const k = 1 + 0.2 * NET.perk('quester');
+    const e = E();
+    if (q.t === 'unlock') return Math.round((UNLOCK[q.id].cost * 0.25 + 5 * e) * k);
     if (q.t === 'sell' || q.t === 'stock' || q.t === 'harvest' || q.t === 'make')
-      return Math.round(q.n * Math.max(2, PRODUCTS[q.item].price) * (q.t === 'sell' ? 1.2 : 0.8) + 5);
-    if (q.t === 'truck') return 60 * q.n + G.S.level * 15;
-    if (q.t === 'upgrade') return 40;
-    return 15;
+      return Math.round((q.n * Math.max(2 * e, PRODUCTS[q.item].price || 3 * e) * (q.t === 'sell' ? 1.2 : 0.8) + 5 * e) * k);
+    if (q.t === 'truck') return Math.round((60 * q.n + G.S.level * 15) * e * k);
+    if (q.t === 'upgrade') return Math.round(40 * e * k);
+    return Math.round(15 * e * k);
   }
   questIcon(q) {
     if (q.t === 'unlock') return padIcon(UNLOCK[q.id]);
@@ -369,19 +397,19 @@ export class Game {
     return 'bill';
   }
   startQuest(fresh = true) {
-    const S = G.S;
-    const def = this.questDef(S.quest.i);
+    const Q = G.F.quest;
+    const def = this.questDef(Q.i);
     this.quest = {
       ...def,
       n: def.n || 1,
       text: this.questText(def),
       reward: this.questReward(def),
       icon: this.questIcon(def),
-      prog: fresh ? 0 : S.quest.prog || 0,
+      prog: fresh ? 0 : Q.prog || 0,
       done: false,
     };
-    S.quest.prog = this.quest.prog;
-    if (this.quest.t === 'unlock' && S.unlocked[this.quest.id]) this.quest.prog = 1;
+    Q.prog = this.quest.prog;
+    if (this.quest.t === 'unlock' && G.F.unlocked[this.quest.id]) this.quest.prog = 1;
     G.ui.setQuest(this.quest);
     G.ui.pulseUpgrades(this.quest.t === 'upgrade');
     if (this.quest.prog >= this.quest.n) this.completeQuest();
@@ -394,7 +422,7 @@ export class Game {
     if (type === 'unlock' && q.id !== key) return;
     if (q.item && q.item !== key) return;
     q.prog += amount;
-    G.S.quest.prog = q.prog;
+    G.F.quest.prog = q.prog;
     G.ui.setQuestProgress(q.prog, q.n);
     if (q.prog >= q.n) this.completeQuest();
   }
@@ -409,8 +437,9 @@ export class Game {
   finishQuest() {
     const q = this.quest;
     this.earn(q.reward, _v.set(G.player.pos.x, 2.2, G.player.pos.z).clone(), 'big');
-    this.addXP(10 + Math.round(q.reward * 0.2));
-    G.S.quest = { i: G.S.quest.i + 1, prog: 0, gen: null };
+    this.addXP(10 + Math.round((q.reward / E()) * 0.2));
+    if (G.F.quest.i % 3 === 2) NET.addSeeds(1);
+    G.F.quest = { i: G.F.quest.i + 1, prog: 0, gen: null };
     this.startQuest(true);
     this.save();
   }
@@ -428,6 +457,10 @@ export class Game {
     }
     if (type === 'egg' && G.coop) return { x: COOP.nestX, z: COOP.nestZ, h: 1.6 };
     if (type === 'honey' && G.apiary) return { x: APIARY.tableX, z: APIARY.tableZ, h: 1.9 };
+    for (const k in G.prods) {
+      const d = G.prods[k].def;
+      if (d.item === type) return { x: d.tableX, z: d.tableZ, h: 1.9 };
+    }
     return null;
   }
   findTarget() {
@@ -523,7 +556,7 @@ export class Game {
           if (this.fullHintT <= 0) {
             this.fullHintT = 2.5;
             G.ui.floatText('Basket full', _v.set(pos.x, 2.4, pos.z), 'warn');
-            if (!this.toldUpgrade && S.quest.i > 8) {
+            if (!this.toldUpgrade && G.F.quest.i > 8) {
               this.toldUpgrade = true;
               G.ui.toast('Tip: a bigger basket is in the tool shed');
             }
@@ -588,6 +621,16 @@ export class Game {
       this.xferT = step;
       return;
     }
+    for (const k in G.prods) {
+      const pr = G.prods[k];
+      if (pr.pile.count && !st.full && d2(pos, pr.def.tableX, pr.def.tableZ) < 1.6 * 1.6) {
+        const it = pr.pile.take();
+        st.add(it.type, it.mesh, it.world);
+        G.audio.pop();
+        this.xferT = step;
+        return;
+      }
+    }
     // truck
     const T = G.truck;
     if (T && T.state === 'waiting' && d2(pos, DOCK.dropX, DOCK.dropZ) < 2.0 * 2.0) {
@@ -626,7 +669,7 @@ export class Game {
     const shelves = Object.values(G.shelves);
     const n = shelves.length;
     const fest = this.festLeft > 0;
-    this.spawnT = Math.max(0.65, 4.2 - 0.45 * n) * (1 - 0.05 * this.charm()) * rand(0.7, 1.3) * (fest ? 0.45 : 1);
+    this.spawnT = Math.max(0.65, 4.2 - 0.45 * n) * (1 - 0.05 * this.charm()) * (1 - 0.08 * NET.perk('crowd')) * rand(0.7, 1.3) * (fest ? 0.45 : 1);
     if (G.customers.length >= 4 + n * 3 + (fest ? 8 : 0)) return;
     let total = 0;
     const w = shelves.map((s) => {
@@ -645,7 +688,7 @@ export class Game {
         break;
       }
     }
-    const maxWant = Math.min(6, 2 + Math.floor(G.S.level / 3));
+    const maxWant = Math.min(6, 2 + Math.floor(G.S.level / 3)) + NET.perk('bigbuy');
     const want = randi(1, maxWant);
     G.customers.push(new Customer(sh, want, this.nearSpawn ? rand(6, 12) : 0));
     this.nearSpawn = Math.max(0, (this.nearSpawn || 0) - 1);
@@ -663,6 +706,7 @@ export class Game {
     for (const k in G.convs) G.convs[k].update(dt);
     if (G.coop) G.coop.update(dt);
     if (G.apiary) G.apiary.update(dt);
+    for (const k in G.prods) G.prods[k].update(dt);
     if (G.truck) G.truck.update(dt);
     for (const k in G.decor) G.decor[k].update(dt);
     for (const h of G.helpers) h.update(dt);
@@ -684,6 +728,7 @@ export class Game {
     updateSky(dt);
     updateAmbient(dt);
     updateNature(dt);
+    updateWeather(dt, FARM.biome, NET.season().i);
     updateCamera(dt, G.player.pos);
     G.fx.update(dt);
     this.saveT -= dt;
@@ -802,19 +847,26 @@ export class Game {
       this.rainLeft -= dt;
       G.rainK = Math.min(1, G.rainK + dt * 0.25);
       if (this.rainLeft <= 0) {
-        G.ui.toast('The sun is back');
         G.clovers.afterRain();
+        if (!G.snowy) {
+          G.rainbowLeft = 45;
+          G.ui.toast('A rainbow! Golden crops are more common for a while', 'good');
+        } else G.ui.toast('The snow has settled');
       }
     } else {
       G.rainK = Math.max(0, G.rainK - dt * 0.25);
       this.rainT -= dt;
       if (this.rainT <= 0 && G.started) {
-        this.rainT = rand(240, 380);
+        this.rainT = rand(240, 380) * (1 - 0.2 * NET.perk('rain'));
         this.rainLeft = 40;
-        G.ui.toast('A gentle rain: crops grow faster');
+        G.ui.toast(G.snowy ? 'A soft snowfall: everything grows faster' : 'A gentle rain: crops grow faster');
       }
     }
-    this.rain.visible = G.rainK > 0.01;
+    if (G.rainbowLeft > 0) {
+      G.rainbowLeft -= dt;
+      G.rainbowK = Math.min(1, (G.rainbowK || 0) + dt);
+    } else G.rainbowK = Math.max(0, (G.rainbowK || 0) - dt * 0.5);
+    this.rain.visible = G.rainK > 0.01 && !G.snowy;
     if (!this.rain.visible) return;
     this.rain.material.opacity = G.rainK * 0.55;
     const a = this.rain.geometry.attributes.position.array;
@@ -840,24 +892,26 @@ export class Game {
   // ---------- persistence ----------
   serialize() {
     const S = G.S;
-    if (this.resetting) return defaultSave();
-    const world = { shelves: {}, convs: {}, nest: 0, pile: 0, stack: [] };
+    if (this.resetting) return NET.defaultSave();
+    const world = { shelves: {}, convs: {}, prods: {}, nest: 0, hive: 0, pile: 0, stack: [] };
     for (const k in G.shelves) world.shelves[k] = G.shelves[k].pile.count;
     for (const k in G.convs) world.convs[k] = [G.convs[k].in.count, G.convs[k].out.count + (G.convs[k].busy ? 1 : 0)];
     if (G.coop) world.nest = G.coop.nest.count;
+    if (G.apiary) world.hive = G.apiary.pile.count;
+    for (const k in G.prods) world.prods[k] = G.prods[k].pile.count;
     if (G.cash) world.pile = Math.round(G.cash.amount + (G.dog ? G.dog.carry : 0));
     if (G.player) world.stack = G.player.stack.types();
-    S.world = world;
-    S.t = Date.now();
+    G.F.world = world;
+    G.F.t = S.t = Date.now();
     return JSON.parse(JSON.stringify(S));
   }
   save() {
     try {
-      localStorage.setItem(KEY, JSON.stringify(this.serialize()));
+      localStorage.setItem(NET.KEY, JSON.stringify(this.serialize()));
     } catch (e) {}
   }
   restoreWorld() {
-    const w = G.S.world;
+    const w = G.F.world;
     if (!w) return;
     for (const k in w.shelves) {
       const sh = G.shelves[k];
@@ -871,25 +925,23 @@ export class Game {
       for (let i = 0; i < Math.min(w.convs[k][1], c.out.cap); i++) c.out.add(c.def.outType, getItem(c.def.outType), null);
     }
     if (G.coop) for (let i = 0; i < Math.min(w.nest || 0, 12); i++) G.coop.nest.add('egg', getItem('egg'), null);
+    if (G.apiary) for (let i = 0; i < Math.min(w.hive || 0, G.apiary.pile.cap); i++) G.apiary.pile.add('honey', getItem('honey'), null);
+    for (const k in w.prods || {}) {
+      const pr = G.prods[k];
+      if (pr) for (let i = 0; i < Math.min(w.prods[k], pr.pile.cap); i++) pr.pile.add(pr.def.item, getItem(pr.def.item), null);
+    }
     if (w.pile > 0) G.cash.add(w.pile, new THREE.Vector3(CASH_POS.x, 2, CASH_POS.z));
     for (const t of w.stack || []) if (PRODUCTS[t]) G.player.stack.add(t, getItem(t), null);
   }
+  // What the farm you are in earned while the game was closed.
   offlineEarnings() {
-    const S = G.S;
-    const secs = (Date.now() - (S.t || Date.now())) / 1000;
-    if (secs < 90 || !G.helpers.length) return 0;
-    let rate = 0;
-    for (const h of G.helpers) {
-      const last = h.def.route[h.def.route.length - 1][1].split(':')[1];
-      rate += ((PRODUCTS[last] ? PRODUCTS[last].price : 5) * h.cap()) / 18;
-    }
-    rate *= this.priceMul();
-    return Math.round(rate * Math.min(secs, 7200) * 0.35);
+    const secs = (Date.now() - (G.F.t || Date.now())) / 1000;
+    return NET.offlineFor(FARM.id, secs);
   }
   reset() {
     this.resetting = true;
     try {
-      localStorage.setItem(KEY, JSON.stringify(defaultSave()));
+      localStorage.setItem(NET.KEY, JSON.stringify(NET.defaultSave()));
     } catch (e) {}
     location.reload();
   }

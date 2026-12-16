@@ -192,6 +192,20 @@ export class Sound {
     [48, 55, 60].forEach((m) => this.note(mtof(m), t + 0.66, 1.4, 0.08, 'triangle', this.sfx, 0.02, 0.5));
   }
 
+  // Setting off along the valley road: a whoosh and a rising wagon jingle.
+  travel() {
+    if (!this.ok() || !this.sfxOn) return;
+    const t = this.ctx.currentTime;
+    this.whoosh(t);
+    [72, 76, 79, 84].forEach((m, i) => this.note(mtof(m), t + 0.12 + i * 0.09, 0.4, 0.09, 'triangle', this.sfx, 0.004, 0.3));
+  }
+  // A new star on the valley map.
+  star() {
+    if (!this.ok() || !this.sfxOn) return;
+    const t = this.ctx.currentTime;
+    [76, 83, 88, 91, 96].forEach((m, i) => this.note(mtof(m), t + i * 0.07, 0.9, 0.1, 'sine', this.sfx, 0.003, 0.7));
+  }
+
   quest() {
     if (!this.ok() || !this.sfxOn) return;
     const t = this.ctx.currentTime;

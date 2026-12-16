@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { G } from './state.js';
 import { fmt, clamp } from './util.js';
-import { PRODUCTS, UPGRADES, upgradeCost, xpForLevel, LUCK, FESTIVAL } from './data.js';
+import { PRODUCTS, UPGRADES, upgradeCost, xpForLevel, LUCK, FESTIVAL, FARM, FARM_DEFS, FARM_ORDER, PERKS, perkCost, SEASONS, SEASON_LEN, MASTERY } from './data.js';
 import { luckSummary } from './clover.js';
+import * as NET from './network.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -137,6 +138,24 @@ export class UI {
       G.audio.click();
       this.openLuck();
     });
+    $('btnMap').addEventListener('click', () => {
+      G.audio.init();
+      G.audio.click();
+      G.map.show();
+    });
+    $('btnBook').addEventListener('click', () => {
+      G.audio.init();
+      G.audio.click();
+      this.openBook();
+    });
+    $('chips').addEventListener('click', (e) => {
+      const c = e.target.closest('.chip');
+      if (!c) return;
+      G.audio.click();
+      if (c.id === 'chipSeason') this.openBook('seasons');
+      else if (c.id === 'chipGold') this.toast('Golden hour: everything sells for 10% more until sunset');
+      else if (c.id === 'chipRain') this.toast('Rainbow: golden crops are much more common for a little while');
+    });
     $('btnSet').addEventListener('click', () => {
       G.audio.init();
       G.audio.click();
@@ -156,6 +175,11 @@ export class UI {
     G.ui.endJoy();
   }
   closeModal() {
+    if (this.onClose) {
+      const f = this.onClose;
+      this.onClose = null;
+      f();
+    }
     $('modalBg').classList.remove('on');
     this.modalOpen = false;
     this.modalKind = null;
@@ -168,18 +192,24 @@ export class UI {
   renderUpgrades() {
     const list = $('upList');
     if (!list) return;
-    list.innerHTML = UPGRADES.map((u) => {
-      const l = G.S.up[u.id] || 0;
+    const row = (u) => {
+      const up = u.scope === 'farm' ? G.F.up : G.S.up;
+      const l = up[u.id] || 0;
       const max = l >= u.max;
-      const cost = upgradeCost(u, l);
+      const cost = upgradeCost(u, l, FARM.econ);
       const can = !max && G.S.cash >= cost;
       const dots = Array.from({ length: Math.min(u.max, 15) }, (_, i) => `<i class="${i < l ? 'f' : ''}"></i>`).join('');
       return `<div class="up">
-        <img src="${G.iconURL['up_' + u.id] || ''}" alt="">
+        <img src="${G.iconURL[u.icon] || ''}" alt="">
         <div class="upText"><b>${u.name}</b><span>${max ? 'Fully upgraded' : u.desc(l)}</span><div class="dots">${dots}</div></div>
         <button class="buy${can ? '' : ' no'}" data-id="${u.id}" ${max ? 'disabled' : ''}>${max ? 'Max' : `<img src="${G.iconURL.bill}" alt="">${fmt(cost)}`}</button>
       </div>`;
-    }).join('');
+    };
+    list.innerHTML =
+      `<h3 class="sec">You, the farmer <em>· every farm</em></h3>` +
+      UPGRADES.filter((u) => u.scope === 'farmer').map(row).join('') +
+      `<h3 class="sec">${FARM.name} <em>· this farm only</em></h3>` +
+      UPGRADES.filter((u) => u.scope === 'farm').map(row).join('');
     list.querySelectorAll('button.buy').forEach((b) =>
       b.addEventListener('click', () => {
         if (G.game.buyUpgrade(b.dataset.id)) this.renderUpgrades();
@@ -204,13 +234,16 @@ export class UI {
         <div><b>${fmt(st.served || 0)}</b><span>happy visitors</span></div>
         <div><b>${fmt(st.harvested || 0)}</b><span>crops picked</span></div>
         <div><b>${fmt(st.trucks || 0)}</b><span>truck orders</span></div>
-        <div><b>${Object.keys(S.unlocked).length}</b><span>places built</span></div>
+        <div><b>${FARM_ORDER.reduce((a, id) => a + (S.farms[id] ? Object.keys(S.farms[id].unlocked).length : 0), 0)}</b><span>places built</span></div>
         <div><b>${mins}m</b><span>time on the farm</span></div>
         <div><b>${S.clovers || 0}</b><span>lucky clovers</span></div>
         <div><b>${st.festivals || 0}</b><span>market days</span></div>
+        <div><b>${NET.totalStars()}</b><span>farm stars</span></div>
+        <div><b>${st.requests || 0}</b><span>valley orders</span></div>
+        <div><b>${st.seeds || 0}</b><span>seeds found</span></div>
       </div>
       <p class="hint">Move with a finger anywhere on the screen, or with WASD / arrow keys. Walk over crops to pick them, near stalls to stock them, and stand on a price tag to build.</p>
-      <button class="danger" id="btnReset">Start a new farm</button>`;
+      <button class="danger" id="btnReset">Start the whole valley again</button>`;
     this.openModal('Settings', html);
     $('togMusic').addEventListener('click', (e) => {
       S.settings.music = !S.settings.music;
@@ -228,7 +261,7 @@ export class UI {
       const b = e.currentTarget;
       if (!b.dataset.sure) {
         b.dataset.sure = '1';
-        b.textContent = 'Tap again to erase this farm';
+        b.textContent = 'Tap again to erase every farm';
         return;
       }
       G.game.reset();
@@ -238,7 +271,7 @@ export class UI {
   openLuck() {
     this.modalKind = 'luck';
     const L = luckSummary();
-    const next = L.next === null ? 'Your luck is as high as it goes.' : `Find ${L.next} more for the next lucky charm (+${Math.round(LUCK.bonus * 100)}% prices).`;
+    const next = L.next === null ? 'Your luck is as high as it goes.' : `Find ${L.next} more for the next lucky charm (+${Math.round(LUCK.bonus * 100)}% prices on every farm).`;
     const html = `
       <div class="luckBig"><img src="${G.iconURL.clover}" alt=""><div><b>${L.n}</b><span>lucky clovers found</span></div></div>
       <p class="hint">Four-leaf clovers sprout in the grass now and then, and after rain. Walk over one to pick it.</p>
@@ -296,6 +329,11 @@ export class UI {
       $('lvl').textContent = S.level;
       this._lvl = S.level;
     }
+    this._chipT = (this._chipT || 0) - dt;
+    if (this._chipT <= 0) {
+      this._chipT = 0.5;
+      this.updateChips();
+    }
     if (this.modalKind === 'up') {
       this._upT = (this._upT || 0) - dt;
       if (this._upT <= 0) {
@@ -308,8 +346,8 @@ export class UI {
   refreshBuyButtons() {
     document.querySelectorAll('#upList button.buy').forEach((b) => {
       const u = UPGRADES.find((x) => x.id === b.dataset.id);
-      const l = G.S.up[u.id] || 0;
-      b.classList.toggle('no', l >= u.max || G.S.cash < upgradeCost(u, l));
+      const l = (u.scope === 'farm' ? G.F.up : G.S.up)[u.id] || 0;
+      b.classList.toggle('no', l >= u.max || G.S.cash < upgradeCost(u, l, FARM.econ));
     });
   }
   bumpCash() {
@@ -350,15 +388,238 @@ export class UI {
     setTimeout(() => t.remove(), 2800);
   }
 
-  levelBanner(lvl, bonus) {
+  levelBanner(lvl, bonus, seeds = 0) {
     const b = $('levelUp');
     $('luNum').textContent = lvl;
-    $('luBonus').innerHTML = `<img src="${G.iconURL.bill}" alt="">+${fmt(bonus)} bonus`;
+    $('luBonus').innerHTML = `<img src="${G.iconURL.bill}" alt="">+${fmt(bonus)}` + (seeds ? `<img src="${G.iconURL.seeds}" alt="">+${seeds}` : ' bonus');
     b.classList.remove('on');
     void b.offsetWidth;
     b.classList.add('on');
     clearTimeout(this._lu);
     this._lu = setTimeout(() => b.classList.remove('on'), 2600);
+  }
+
+
+  // ---------- valley HUD ----------
+  refreshHud() {
+    const S = G.S;
+    const farms = FARM_ORDER.filter(NET.owned).length;
+    $('btnMap').hidden = !(S.level >= 4 || farms > 1);
+    $('btnBook').hidden = !(S.level >= 3 || (S.seeds || 0) > 0 || farms > 1);
+    this.setSeeds();
+    this.updateChips();
+  }
+  setSeeds(bump = false) {
+    $('seedText').textContent = fmt(G.S.seeds || 0);
+    const btn = $('btnBook');
+    if (bump) {
+      btn.hidden = false;
+      btn.classList.remove('bump');
+      void btn.offsetWidth;
+      btn.classList.add('bump');
+    }
+    const afford = PERKS.some((p) => NET.perk(p.id) < p.max && (G.S.seeds || 0) >= perkCost(p, NET.perk(p.id)));
+    btn.classList.toggle('dot', afford);
+  }
+  farmGoods(id) {
+    const def = FARM_DEFS[id];
+    const rec = G.S.farms[id];
+    const out = [def.start.shelf];
+    for (const d of def.unlocks) if (d.kind === 'shelf' && rec && rec.unlocked[d.id]) out.push(d.type);
+    return out;
+  }
+  updateChips() {
+    if (!G.started) return;
+    const se = NET.season();
+    const here = this.farmGoods(G.S.farm).filter((t) => PRODUCTS[t].season === se.i);
+    const any = here.length ? here : NET.inSeason().filter((t) => FARM_ORDER.some((id) => NET.owned(id) && this.farmGoods(id).includes(t)));
+    const key = se.i + ':' + any.slice(0, 3).join(',');
+    const chip = $('chipSeason');
+    if (key !== this._seasonKey) {
+      this._seasonKey = key;
+      chip.className = 'chip s' + se.i;
+      chip.innerHTML = `<i class="sdot"></i><b>${se.name}</b>${any.slice(0, 3).map((t) => `<img src="${G.iconURL[t]}" alt="">`).join('')}<span>+${Math.round(SEASONS[se.i].bonus * 100)}%</span><u><s></s></u>`;
+      if (this._seasonI !== undefined && this._seasonI !== se.i) this.toast(`${se.name} has come to the valley`, 'good');
+      this._seasonI = se.i;
+    }
+    const bar = chip.querySelector('s');
+    if (bar) bar.style.width = Math.round(se.k * 100) + '%';
+    $('chipGold').hidden = !(G.game && G.game.goldenHour() > 1);
+    $('chipRain').hidden = !((G.rainbowLeft || 0) > 0);
+  }
+  starToast(name, n) {
+    const b = $('starBanner');
+    b.querySelector('.sb').innerHTML = [0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}${i === n - 1 ? ' new' : ''}"></i>`).join('');
+    $('sbText').innerHTML = `<b>${name}</b> earned a farm star! <span><img src="${G.iconURL.seeds}" alt="">+5 seeds</span>`;
+    b.classList.remove('on');
+    void b.offsetWidth;
+    b.classList.add('on');
+    clearTimeout(this._sb);
+    this._sb = setTimeout(() => b.classList.remove('on'), 3400);
+    G.audio.star();
+    this.refreshHud();
+  }
+  arrive(name, tag) {
+    const b = $('arrive');
+    $('arName').textContent = name;
+    $('arTag').textContent = tag;
+    b.classList.remove('on');
+    void b.offsetWidth;
+    b.classList.add('on');
+    clearTimeout(this._ar);
+    this._ar = setTimeout(() => b.classList.remove('on'), 2600);
+    this._seasonKey = null;
+    this.refreshHud();
+  }
+  clearWorldLabels() {
+    for (const [, b] of this.bubbles) b.el.remove();
+    this.bubbles.clear();
+    for (const f of this.floats) f.el.remove();
+    this.floats.length = 0;
+    this.labels.innerHTML = '';
+  }
+
+  // ---------- the valley almanac: perks, orders, mastery, seasons, farms ----------
+  openBook(tab = 'perks') {
+    this.modalKind = 'book';
+    this.bookTab = tab;
+    const tabs = [['perks', 'Perks'], ['orders', 'Orders'], ['mastery', 'Mastery'], ['seasons', 'Seasons'], ['farms', 'Farms']];
+    this.openModal(
+      'Valley almanac',
+      `<div class="tabs">${tabs.map(([k, n]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</div><div id="bookBody"></div>`,
+      'sheet',
+    );
+    $('modalBody').querySelector('.tabs').addEventListener('click', (e) => {
+      const t = e.target.closest('button');
+      if (!t) return;
+      G.audio.click();
+      this.bookTab = t.dataset.t;
+      $('modalBody').querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === t));
+      this.renderBook();
+    });
+    this.renderBook();
+  }
+  renderBook() {
+    const el = $('bookBody');
+    if (!el) return;
+    const S = G.S;
+    const tab = this.bookTab;
+    const seedImg = `<img src="${G.iconURL.seeds}" alt="">`;
+    if (tab === 'perks') {
+      el.innerHTML =
+        `<div class="seedBank">${seedImg}<div><b>${fmt(S.seeds || 0)}</b><span>valley seeds · earned from levels, farm stars, quests, mastery and orders</span></div></div>` +
+        PERKS.map((p) => {
+          const l = NET.perk(p.id);
+          const max = l >= p.max;
+          const cost = perkCost(p, l);
+          const can = !max && (S.seeds || 0) >= cost;
+          const dots = Array.from({ length: p.max }, (_, i) => `<i class="${i < l ? 'f' : ''}"></i>`).join('');
+          return `<div class="up"><img src="${G.iconURL[p.icon] || ''}" alt=""><div class="upText"><b>${p.name}</b><span>${p.desc}</span><div class="dots">${dots}</div></div>
+            <button class="buy seed${can ? '' : ' no'}" data-perk="${p.id}" ${max ? 'disabled' : ''}>${max ? 'Max' : `${seedImg}${cost}`}</button></div>`;
+        }).join('');
+      el.querySelectorAll('button[data-perk]').forEach((b) =>
+        b.addEventListener('click', () => {
+          if (NET.buyPerk(b.dataset.perk)) {
+            G.audio.unlock();
+            this.toast('Perk learned!', 'good');
+            this.renderBook();
+            this.setSeeds();
+            G.game.save();
+          } else {
+            b.classList.remove('shake');
+            void b.offsetWidth;
+            b.classList.add('shake');
+          }
+        }),
+      );
+    } else if (tab === 'orders') {
+      NET.ensureRequests();
+      if (S.level < NET.ORDERS_LEVEL) {
+        el.innerHTML = `<p class="hint">The market town will start sending orders when you reach level ${NET.ORDERS_LEVEL}. Orders pay cash and valley seeds.</p>`;
+        return;
+      }
+      el.innerHTML =
+        `<p class="hint">Folk in the market town want goods from your farms. Every sale on any farm counts toward these orders, and finished orders pay out at once.</p>` +
+        S.requests
+          .map((r) => {
+            const items = r.items
+              .map((it) => `<div class="ritem${it.have >= it.n ? ' ok' : ''}"><img src="${G.iconURL[it.type]}" alt=""><span>${Math.min(it.have, it.n)}/${it.n}</span><u><s style="width:${Math.round((it.have / it.n) * 100)}%"></s></u></div>`)
+              .join('');
+            return `<div class="req"><b>For ${r.who}</b><div class="ritems">${items}</div><div class="rrew"><img src="${G.iconURL.bill}" alt="">${fmt(r.cash)}<span>${seedImg}+${r.seeds}</span></div></div>`;
+          })
+          .join('') +
+        `<p class="hint">Orders finished: <b>${S.stats.requests || 0}</b> · Daily gift streak: <b>${(S.daily && S.daily.streak) || 0}</b> day${(S.daily && S.daily.streak) === 1 ? '' : 's'}</p>`;
+    } else if (tab === 'mastery') {
+      const types = [];
+      for (const id of FARM_ORDER) if (NET.owned(id)) for (const t of this.farmGoods(id)) if (!types.includes(t)) types.push(t);
+      el.innerHTML =
+        `<p class="hint">Sell more of a product to master it. Each tier adds ${Math.round(MASTERY.bonus * 100)}% to its price for good, plus 2 seeds.</p><div class="mastery">` +
+        types
+          .map((t) => {
+            const m = NET.masteryNext(t);
+            const stars = Array.from({ length: m.max }, (_, i) => `<i class="${i < m.tier ? 'on' : ''}"></i>`).join('');
+            return `<div class="mcell"><img src="${G.iconURL[t]}" alt=""><b>${PRODUCTS[t].name}</b><span class="mst">${stars}</span><u><s style="width:${Math.round(m.prog * 100)}%"></s></u><em>${m.next ? `${fmt(m.n)} / ${fmt(m.next)} sold` : 'Mastered!'}</em></div>`;
+          })
+          .join('') +
+        '</div>';
+    } else if (tab === 'seasons') {
+      const se = NET.season();
+      const left = Math.ceil(((1 - se.k) * SEASON_LEN) / 60);
+      el.innerHTML =
+        `<p class="hint">The valley turns through the seasons as you play: one season every ${Math.round(SEASON_LEN / 60)} minutes. Goods in season sell for <b>${Math.round(SEASONS[se.i].bonus * 100)}%</b> more on every farm. It is <b>${se.name}</b> now, for about ${left} more minute${left === 1 ? '' : 's'}.</p>` +
+        SEASONS.map((s, i) => {
+          const goods = Object.keys(PRODUCTS).filter((t) => PRODUCTS[t].season === i && PRODUCTS[t].price > 0);
+          return `<div class="seasonRow s${i}${i === se.i ? ' now' : ''}"><b><i class="sdot"></i>${s.name}</b><div>${goods.map((t) => `<img src="${G.iconURL[t]}" alt="${PRODUCTS[t].name}" title="${PRODUCTS[t].name}">`).join('')}</div></div>`;
+        }).join('') +
+        `<p class="hint">Golden hour comes every evening before sunset: everything sells for 10% more. After a rain shower, look for the rainbow: golden crops grow far more often while it lasts.</p>`;
+    } else if (tab === 'farms') {
+      el.innerHTML = FARM_ORDER.map((id) => {
+        const def = FARM_DEFS[id];
+        const own = NET.owned(id);
+        const rec = S.farms[id];
+        const n = NET.stars(id);
+        const stars = [0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
+        return `<div class="farmRow${own ? '' : ' locked'}" style="--c:${def.color}"><img src="${G.iconURL[def.start.shelf]}" alt=""><div><b>${def.name}</b><span>${own ? `${Math.round(NET.progress(id) * 100)}% built · earned ${fmt((rec && rec.earned) || 0)}` : `Needs ${def.starsReq} stars and ${fmt(def.cost)}`}</span></div><span class="fst">${own ? stars : ''}</span></div>`;
+      }).join('') + `<p class="hint">Earn a star on a farm for opening every stall, for hiring every helper and for building everything. Stars open new farms on the valley map, and each one brings 5 seeds.</p>`;
+    }
+  }
+
+  openDaily(gift) {
+    const seedImg = `<img src="${G.iconURL.seeds}" alt="">`;
+    const days = Array.from({ length: 7 }, (_, i) => `<i class="${i < Math.min(gift.streak, 7) ? 'on' : ''}">${i + 1}</i>`).join('');
+    this.openModal(
+      'Daily gift',
+      `<div class="daily"><div class="streak">${days}</div><p class="hint">Day ${gift.streak} in a row. Come back tomorrow for a bigger gift.</p>
+      <div class="gift"><span>${seedImg}+${gift.seeds}</span><span><img src="${G.iconURL.bill}" alt="">+${fmt(gift.cash)}</span></div>
+      <button class="buy big" id="btnGift">Collect</button></div>`,
+    );
+    let got = false;
+    const take = () => {
+      if (got) return;
+      got = true;
+      NET.addSeeds(gift.seeds);
+      G.game.earn(gift.cash, G.player.pos.clone().setY(2.4), 'big');
+      G.audio.coin();
+      G.game.save();
+    };
+    this.onClose = take;
+    $('btnGift').addEventListener('click', () => this.closeModal());
+  }
+  openWelcome2() {
+    this.openModal(
+      'A bigger valley',
+      `<div class="welcome"><img src="${G.iconURL.map}" alt=""><p>Clover Hollow has neighbours now. Open the <b>Valley</b> map to buy new farms by the sea, in the snowy hills and in an autumn grove.</p>
+      <img src="${G.iconURL.goldstar}" alt=""><p>Each farm has three <b>stars</b> to earn. Your finished Clover Hollow already has some!</p>
+      <img src="${G.iconURL.seeds}" alt=""><p><b>Valley seeds</b> buy perks that help every farm. Here are a few to start.</p></div>
+      <button class="buy big" id="btnW2">Let's go</button>`,
+    );
+    const stars = NET.checkStars('hollow');
+    if (!stars) NET.addSeeds(3);
+    this.refreshHud();
+    $('btnW2').addEventListener('click', () => {
+      this.closeModal();
+      G.map.show();
+    });
   }
 
   // ---------- world-anchored labels ----------

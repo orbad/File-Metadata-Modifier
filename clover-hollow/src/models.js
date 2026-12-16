@@ -36,7 +36,7 @@ export const SHIRTS = [0xe76f51, 0x2a9d8f, 0xe9c46a, 0x8ab17d, 0x6d9dc5, 0xf4a26
 export const PANTS = [0x3d5a80, 0x4a4e69, 0x6b705c, 0x5e548e, 0x7f5539, 0x355070];
 
 // ---------------- Items ----------------
-const ITEM_BUILD = {
+export const ITEM_BUILD = {
   carrot(b) {
     b.cone(0.1, 0.42, 7, 0xf07f2c, -0.02, 0.1, 0, 0, 0, PI / 2);
     b.cyl(0.1, 0.1, 0.03, 7, 0xf59a4a, 0.19, 0.1, 0, 0, 0, PI / 2);
@@ -178,9 +178,14 @@ function plantRipe(type) {
   return b.build();
 }
 
+// Extra crops register their builders here (see models2.js).
+export const PLANT_BUILD = {};
 const plantCache = {};
 export function plantGeos(type) {
-  if (!plantCache[type]) plantCache[type] = { young: plantYoung(type), ripe: plantRipe(type) };
+  if (!plantCache[type]) {
+    const ext = PLANT_BUILD[type];
+    plantCache[type] = ext ? { young: ext.young(), ripe: ext.ripe() } : { young: plantYoung(type), ripe: plantRipe(type) };
+  }
   return plantCache[type];
 }
 
@@ -461,11 +466,11 @@ export function ovenGlowGeo() {
   return b.build();
 }
 
-export function pressGeo() {
+export function pressGeo(fruit = 0xd93a35, wood = 0xa8703f, wood2 = 0xb8804a) {
   const b = new Builder();
-  b.cyl(0.55, 0.5, 0.35, 12, 0xa8703f, 0, 0.18, 0);
-  b.cyl(0.6, 0.55, 0.35, 12, 0xb8804a, 0, 0.53, 0);
-  b.cyl(0.55, 0.6, 0.3, 12, 0xa8703f, 0, 0.85, 0);
+  b.cyl(0.55, 0.5, 0.35, 12, wood, 0, 0.18, 0);
+  b.cyl(0.6, 0.55, 0.35, 12, wood2, 0, 0.53, 0);
+  b.cyl(0.55, 0.6, 0.3, 12, wood, 0, 0.85, 0);
   for (const y of [0.25, 0.72]) b.torus(0.6, 0.035, 4, 16, 0x5b5f63, 0, y, 0, PI / 2, 0, 0);
   b.box(0.12, 2.1, 0.12, C.woodDark, 0.72, 1.05, 0);
   b.box(0.12, 2.1, 0.12, C.woodDark, -0.72, 1.05, 0);
@@ -474,7 +479,7 @@ export function pressGeo() {
   b.cyl(0.45, 0.45, 0.1, 12, C.woodLight, 0, 1.05, 0);
   b.box(0.9, 0.05, 0.05, 0x6c7278, 0, 1.85, 0);
   b.box(0.18, 0.08, 0.35, 0x6c7278, 0, 0.35, 0.62);
-  b.ball(0.2, 0, 0xd93a35, 0.2, 1.12, 0.1, 1, 0.5, 1);
+  b.ball(0.2, 0, fruit, 0.2, 1.12, 0.1, 1, 0.5, 1);
   return b.build();
 }
 

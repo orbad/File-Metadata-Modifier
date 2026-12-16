@@ -4,8 +4,10 @@ import { G } from './state.js';
 import * as M from './models.js';
 import { Pile, getItem, releaseItem } from './containers.js';
 import { waterSurface } from './nature.js';
-import { Builder, vmesh, rand, randi, pick, clamp, fmt, rrect, easeOutBack, lerp } from './util.js';
-import { PRODUCTS, FIELDS, SHELF_X, SHELF_COLORS, CONVERTERS, CASH_POS, REGISTER_POS, COOP, DOCK, UNLOCK, APIARY } from './data.js';
+import * as M2 from './models2.js';
+import { perk } from './network.js';
+import { Builder, vmesh, smesh, tmesh, rand, randi, pick, clamp, fmt, rrect, easeOutBack, lerp } from './util.js';
+import { PRODUCTS, FIELDS, SHELF_X, SHELF_COLORS, CONVERTERS, PRODUCERS, CASH_POS, REGISTER_POS, COOP, DOCK, UNLOCK, APIARY, FARM } from './data.js';
 
 const _v = new THREE.Vector3();
 const PI = Math.PI;
@@ -28,8 +30,15 @@ export function updatePops(dt) {
   }
 }
 
-const PLANT_SCALE = { carrot: 1.55, tomato: 1.2, corn: 1.05, wheat: 1.25, pumpkin: 1.15 };
-export const growMul = () => Math.pow(0.92, G.S.up.grow || 0) * (G.rainK ? 1 - 0.3 * G.rainK : 1);
+const PLANT_SCALE = { carrot: 1.55, tomato: 1.2, corn: 1.05, wheat: 1.25, pumpkin: 1.15, strawberry: 1.35, watermelon: 1.0, potato: 1.15, blueberry: 1.0, grape: 1.0, sunflower: 1.0 };
+export const growMul = () => Math.pow(0.92, G.F.up.grow || 0) * Math.pow(0.94, perk('green')) * (G.rainK ? 1 - 0.3 * G.rainK : 1);
+const treeCache = {};
+function treeGeos(type) {
+  if (!treeCache[type]) treeCache[type] = type === 'apple' ? { tree: M.appleTree(), fruit: M.appleFruit() } : { tree: M2.fruitTreeGeo(type), fruit: M2.fruitGeo(type) };
+  return treeCache[type];
+}
+// Height where picked goods pop out of a plant.
+const pickY = (d) => (d.tree ? 1.8 : d.vine ? 0.8 : d.bush ? 0.5 : 0.4);
 
 // ---------------- Field ----------------
 export class Field {
@@ -40,7 +49,7 @@ export class Field {
     this.group.position.set(this.def.cx, 0, this.def.cz);
     G.scene.add(this.group);
     this.plants = [];
-    this.rows = this.def.rows + (G.S.unlocked['e_' + type] ? 1 : 0);
+    this.rows = this.def.rows + (G.F.unlocked['e_' + type] ? 1 : 0);
     this.buildSoil();
     for (let r = 0; r < this.rows; r++) for (let c = 0; c < this.def.cols; c++) this.addPlant(r, c, animate ? (r * this.def.cols + c) * 0.04 : 0);
     if (animate) popIn(this.group);
@@ -87,8 +96,9 @@ export class Field {
       claimed: null,
     };
     if (d.tree) {
-      p.mesh = vmesh(M.appleTree(), true, false);
-      p.fruit = vmesh(M.appleFruit(), true, false);
+      const tg = treeGeos(this.type);
+      p.mesh = tmesh(tg.tree, true, false);
+      p.fruit = vmesh(tg.fruit, true, false);
       p.mesh.add(p.fruit);
       p.mesh.rotation.y = rand(0, PI * 2);
       G.colliders.push({ c: [p.x, p.z, 0.3] });
@@ -131,7 +141,7 @@ export class Field {
     p.t = 1;
     p.left = this.def.yield;
     p.pop = 0.35;
-    p.golden = Math.random() < 0.035;
+    p.golden = Math.random() < 0.035 * (1 + 0.5 * perk('golden')) * (G.rainbowK ? 1 + G.rainbowK * 2 : 1);
     if (p.golden) {
       p.spark = G.fx.sparkle();
       p.spark.position.set(p.lx, this.def.tree ? 3.2 : 1.1, p.lz);
@@ -144,7 +154,7 @@ export class Field {
     if (!p.ripe) return null;
     const golden = p.golden;
     p.left--;
-    G.fx.burst(_v.set(p.x, this.def.tree ? 1.8 : 0.4, p.z), [0x5dbb57, 0x8bd66b, 0x3f9a48], 5, 1.6, 2.5, 0.07, 0.6);
+    G.fx.burst(_v.set(p.x, pickY(this.def), p.z), [0x5dbb57, 0x8bd66b, 0x3f9a48], 5, 1.6, 2.5, 0.07, 0.6);
     if (p.left <= 0) {
       p.ripe = false;
       p.t = 0;
@@ -157,7 +167,7 @@ export class Field {
       p.pop = 0.25;
     }
     this.setVisual(p);
-    return { golden, world: _v.set(p.x, this.def.tree ? 1.9 : 0.35, p.z).clone() };
+    return { golden, world: _v.set(p.x, this.def.tree ? 1.9 : pickY(this.def), p.z).clone() };
   }
   nearestRipe(x, z, maxD = 1e9, who = null) {
     let best = null, bd = maxD * maxD;
@@ -192,7 +202,7 @@ export class Field {
         if (this.def.tree) p.fruit.scale.setScalar(Math.max(0.001, (p.ripe ? Math.max(0.35, p.left / this.def.yield) : clamp(p.t, 0.05, 1) * 0.8) * (1 + k * 0.4)));
         else p.mesh.scale.setScalar((p.ripe ? 1 : 0.35 + 0.65 * p.t) * (1 + k) * p.base);
       } else if (p.ripe && !this.def.tree && p.mesh.scale.x !== p.base) p.mesh.scale.setScalar(p.base);
-      if (!this.def.tree) p.mesh.rotation.z = Math.sin(t * 1.6 + p.x * 0.7 + p.z) * 0.06;
+      if (!this.def.tree && !this.def.vine) p.mesh.rotation.z = Math.sin(t * 1.6 + p.x * 0.7 + p.z) * (this.def.bush ? 0.025 : 0.06);
       if (p.spark) {
         p.spark.rotation.y += dt * 3;
         p.spark.position.y = (this.def.tree ? 3.2 : 1.1) + Math.sin(t * 4) * 0.1;
@@ -222,7 +232,7 @@ function iconTexture(key, bg = true) {
   return tex;
 }
 
-export const shelfCap = () => 12 + 4 * (G.S.up.shelf || 0);
+export const shelfCap = () => 12 + 4 * (G.F.up.shelf || 0);
 
 export class Shelf {
   constructor(type, animate) {
@@ -252,7 +262,8 @@ export class Shelf {
   }
 }
 
-// ---------------- Converter (kitchen / oven / press) ----------------
+// ---------------- Converter (kitchen / oven / press / ...) ----------------
+const CONV_R = { oven: 1.25, stand: 1.1, smoker: 0.95, vat: 1.25, loom: 1.0, roaster: 0.95, griddle: 1.0, kettle: 1.0 };
 export class Converter {
   constructor(id, animate) {
     this.id = id;
@@ -262,12 +273,13 @@ export class Converter {
     this.group = new THREE.Group();
     this.group.position.set(this.x, 0, this.z);
     G.scene.add(this.group);
-    const geo = id === 'kitchen' ? M.kitchenGeo() : id === 'oven' ? M.ovenGeo() : M.pressGeo();
-    this.model = vmesh(geo, true, true);
+    const geo = id === 'kitchen' ? M.kitchenGeo() : id === 'oven' ? M.ovenGeo() : id === 'press' ? M.pressGeo() : M2.convGeo(id);
+    this.model = smesh(geo, true, true);
     this.group.add(this.model);
-    if (id === 'kitchen') {
+    const fire = id === 'kitchen' ? [0, 0.02, 0] : M2.CONV_FIRE[id];
+    if (fire) {
       this.flame = new THREE.Mesh(M.flameGeo(), new THREE.MeshBasicMaterial({ vertexColors: true }));
-      this.flame.position.y = 0.02;
+      this.flame.position.set(...fire);
       this.group.add(this.flame);
     }
     if (id === 'oven') {
@@ -287,7 +299,7 @@ export class Converter {
     this.busy = false;
     this.t = 0;
     this.puffT = 0;
-    G.colliders.push({ c: [this.x, this.z, id === 'oven' ? 1.25 : 1.05] });
+    G.colliders.push({ c: [this.x, this.z, CONV_R[id] || 1.05] });
     if (animate) popIn(this.group);
   }
   update(dt) {
@@ -301,7 +313,7 @@ export class Converter {
     }
     const top = this.id === 'oven' ? 1.4 : 1.3;
     if (this.busy) {
-      this.t += dt / this.def.time;
+      this.t += dt / (this.def.time * Math.pow(0.9, G.F.up.station || 0));
       this.puffT -= dt;
       if (this.puffT <= 0) {
         this.puffT = 0.28;
@@ -394,7 +406,7 @@ export class Pad {
     this.x = pos[0];
     this.z = pos[1];
     this.cost = def.cost;
-    this.paid = G.S.padPaid[def.id] || 0;
+    this.paid = G.F.padPaid[def.id] || 0;
     this.cv = document.createElement('canvas');
     this.cv.width = this.cv.height = 256;
     this.tex = new THREE.CanvasTexture(this.cv);
@@ -481,7 +493,7 @@ export class Pad {
         const pay = Math.min(rate * dt, G.S.cash, this.cost - this.paid);
         G.S.cash -= pay;
         this.paid += pay;
-        G.S.padPaid[this.id] = this.paid;
+        G.F.padPaid[this.id] = this.paid;
         this.billT -= dt;
         if (this.billT <= 0) {
           this.billT = 0.06;
@@ -522,15 +534,17 @@ export class Pad {
 export function padIcon(def) {
   switch (def.kind) {
     case 'field':
-      return def.type === 'apple' ? 'appletree' : def.type;
+      return FIELDS[def.type] && FIELDS[def.type].tree ? def.type + 'tree' : def.type;
     case 'shelf':
       return def.type;
     case 'expand':
       return def.type === 'wheat' ? 'wheat' : def.type;
     case 'helper':
-      return def.look === 'chef' ? 'chef' : 'farmhand';
+      return def.look === 'chef' ? 'chef' : def.hat === 'sun' ? 'sunhand' : 'farmhand';
     case 'conv':
       return def.conv;
+    case 'prod':
+      return 'p_' + PRODUCERS[def.prod].model;
     case 'dock':
       return 'truck';
     case 'coop':
@@ -558,13 +572,13 @@ export class Truck {
     this.bed = new Pile(this.group, new THREE.Vector3(0.75, 0.86, 0), { cols: 5, rows: 3, sx: 0.42, sz: 0.45, cap: 200 });
     this.state = 'away';
     this.timer = animate ? 0.5 : 2;
-    this.order = G.S.truck && G.S.truck.order ? G.S.truck.order : null;
+    this.order = G.F.truck && G.F.truck.order ? G.F.truck.order : null;
     this.wheelT = 0;
     // platform at the dock
     const b = new Builder();
     b.box(2.6, 0.08, 1.6, M.C.wood, 0, 0.04, 0);
     for (let i = 0; i < 6; i++) b.box(0.04, 0.085, 1.6, M.C.woodDark, -1.25 + i * 0.5, 0.045, 0);
-    this.platform = vmesh(b.build(), false, true);
+    this.platform = smesh(b.build(), false, true);
     this.platform.position.set(DOCK.dropX, 0, DOCK.dropZ);
     G.scene.add(this.platform);
     if (animate) popIn(this.platform);
@@ -577,12 +591,12 @@ export class Truck {
     for (let i = 0; i < n; i++) pickTypes.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
     const lvl = G.S.level;
     this.order = pickTypes.map((t) => ({ type: t, need: randi(3, 5) + Math.min(6, Math.floor(lvl / 3)), have: 0 }));
-    G.S.truck = { order: this.order };
+    G.F.truck = { order: this.order };
   }
   reward() {
     let v = 0;
     for (const o of this.order) v += PRODUCTS[o.type].price * o.need;
-    return Math.round(v * 1.8 * G.game.priceMul());
+    return Math.round(v * 1.8 * G.game.priceMul() * (1 + 0.15 * perk('trucker')));
   }
   wants(type) {
     if (this.state !== 'waiting' || !this.order) return false;
@@ -593,14 +607,14 @@ export class Truck {
     const o = this.order.find((o) => o.type === type);
     o.have++;
     this.bed.add(type, mesh, from, 0.35);
-    G.S.truck = { order: this.order };
+    G.F.truck = { order: this.order };
     if (this.order.every((o) => o.have >= o.need)) this.complete();
   }
   complete() {
     const r = this.reward();
     this.state = 'leaving';
     this.timer = 0.9;
-    G.S.truck = null;
+    G.F.truck = null;
     G.game.truckDone(r, this.group.position);
   }
   update(dt) {
@@ -647,7 +661,7 @@ export class Coop {
     this.group = new THREE.Group();
     this.group.position.set(COOP.x, 0, COOP.z);
     G.scene.add(this.group);
-    const house = vmesh(M.coopGeo(), true, true);
+    const house = smesh(M.coopGeo(), true, true);
     house.position.set(1.6, 0, -1.2);
     house.rotation.y = -0.3;
     this.group.add(house);
@@ -658,10 +672,10 @@ export class Coop {
     M.fenceRun(b, 3.2, 2.4, -0.6, 2.4, 0xf3e6cf);
     b.box(6.2, 0.02, 4.8, 0xd9c48a, 0, 0.01, -0.1);
     for (let i = 0; i < 30; i++) b.box(0.25, 0.025, 0.05, 0xe9d49a, rand(-2.8, 2.8), 0.02, rand(-2.3, 2.2), 0, rand(0, PI), 0);
-    const pen = vmesh(b.build(), true, true);
+    const pen = smesh(b.build(), true, true);
     this.group.add(pen);
     G.colliders.push({ c: [COOP.x + 1.6, COOP.z - 1.2, 1.4] });
-    const nest = vmesh(M.nestGeo(), true, true);
+    const nest = smesh(M.nestGeo(), true, true);
     nest.position.set(COOP.nestX, 0, COOP.nestZ);
     G.scene.add(nest);
     this.nestMesh = nest;
@@ -732,7 +746,7 @@ export class Apiary {
     const hg = M.hiveGeo();
     this.hives = [];
     for (const [x, z, r] of [[-1.5, -0.5, 0.15], [0, -0.9, -0.05], [1.5, -0.5, -0.2]]) {
-      const h = vmesh(hg, true, true);
+      const h = smesh(hg, true, true);
       h.position.set(x, 0, z);
       h.rotation.y = r;
       this.group.add(h);
@@ -742,7 +756,7 @@ export class Apiary {
     const fb = new Builder();
     for (let i = 0; i < 16; i++) M.flowerGeo(fb, rand(-2.2, 2.2), rand(0.4, 1.4), pick([0xef8fae, 0xf6cd45, 0xffffff, 0x9b8bd4]));
     this.group.add(vmesh(fb.build(), true, true));
-    const table = vmesh(M.apiaryTableGeo(), true, true);
+    const table = smesh(M.apiaryTableGeo(), true, true);
     table.position.set(APIARY.tableX, 0, APIARY.tableZ);
     G.scene.add(table);
     this.table = table;
@@ -787,6 +801,108 @@ export class Apiary {
   }
 }
 
+// ---------------- Producer: animals or a pier that fill a table with goods ----------------
+const PROD_COLLIDE = {
+  sheep: (x, z) => [{ c: [x - 1.7, z - 1.6, 1.15] }, { c: [x + 2.0, z - 1.8, 0.7] }],
+  cows: (x, z) => [{ box: [x - 0.25, z - 2.65, x + 2.85, z - 0.2] }, { box: [x - 2.35, z - 2.5, x - 0.85, z - 1.9] }],
+  logs: (x, z) => [[-1.6, -1.0], [0.9, -1.4], [-0.4, 0.9], [2.0, 0.6]].map(([dx, dz]) => ({ c: [x + dx, z + dz, 0.75] })),
+  maple: (x, z) => [{ c: [x - 1.8, z - 1.2, 0.4] }, { c: [x + 0.9, z - 1.8, 0.45] }, { c: [x + 2.2, z + 0.6, 0.4] }, { box: [x - 1.95, z + 0.5, x - 0.05, z + 1.9] }],
+  pier: () => [],
+};
+export class Producer {
+  constructor(id, animate) {
+    this.id = id;
+    const d = (this.def = PRODUCERS[id]);
+    this.group = new THREE.Group();
+    this.group.position.set(d.x, 0, d.z);
+    G.scene.add(this.group);
+    this.group.add(smesh(M2.producerGeo(d.model), true, true));
+    const table = vmesh(M2.crateTableGeo(SHELF_COLORS[d.item] || 0x5fa8d3), true, true);
+    table.position.set(d.tableX, 0, d.tableZ);
+    G.scene.add(table);
+    this.table = table;
+    G.colliders.push({ box: [d.tableX - 0.65, d.tableZ - 0.48, d.tableX + 0.65, d.tableZ + 0.48] });
+    for (const c of PROD_COLLIDE[d.model](d.x, d.z)) G.colliders.push(c);
+    const holder = new THREE.Group();
+    holder.position.set(d.tableX, 0, d.tableZ);
+    G.scene.add(holder);
+    this.pile = new Pile(holder, new THREE.Vector3(0, 0.72, 0), { cols: 3, rows: 2, sx: 0.36, sz: 0.3, cap: d.cap || 12 });
+    this.pos = { x: d.tableX, z: d.tableZ + 0.95 };
+    this.from = new THREE.Vector3(...M2.PROD_FROM[d.model]);
+    this.animals = [];
+    const an = M2.PROD_ANIMALS[d.model];
+    if (an) {
+      const geo = an[0] === 'sheep' ? M2.sheepGeo() : M2.cowGeo();
+      const [ax, az] = an[2];
+      for (let i = 0; i < an[1]; i++) {
+        const m = vmesh(geo, true, false);
+        m.position.set(rand(-ax, ax), 0, rand(-az * 0.2, az));
+        m.rotation.y = rand(0, PI * 2);
+        this.group.add(m);
+        this.animals.push({ m, tx: m.position.x, tz: m.position.z, wait: rand(0, 3), graze: 0, area: [ax, az], sp: an[3] });
+      }
+    }
+    if (d.model === 'pier') {
+      this.boat = smesh(M2.boatGeo(0xe2453c, false), true, false);
+      this.boat.position.set(7.2, -0.12, 2.2);
+      this.boat.rotation.y = 0.15;
+      this.group.add(this.boat);
+      this.gull = vmesh(M2.seagullGeo(), true, false);
+      this.gull.position.set(8.9, 0.98, -0.95);
+      this.group.add(this.gull);
+    }
+    this.makeT = 2.5;
+    if (animate) {
+      popIn(this.group);
+      popIn(table, 0.2);
+    }
+  }
+  update(dt) {
+    this.pile.update(dt);
+    for (const a of this.animals) {
+      const p = a.m.position;
+      if (a.wait > 0) {
+        a.wait -= dt;
+        a.graze += dt * 2.2;
+        a.m.rotation.x = Math.max(0, Math.sin(a.graze)) * 0.12;
+      } else {
+        const dx = a.tx - p.x, dz = a.tz - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.1) {
+          a.wait = rand(2, 6);
+          a.tx = rand(-a.area[0], a.area[0]);
+          a.tz = rand(-a.area[1] * 0.15, a.area[1]);
+        } else {
+          p.x += (dx / d) * a.sp * dt;
+          p.z += (dz / d) * a.sp * dt;
+          a.m.rotation.y = angleTo(a.m.rotation.y, Math.atan2(dx, dz), dt * 4);
+          a.m.rotation.x = 0;
+          p.y = Math.abs(Math.sin(G.time * 7 + a.tx)) * 0.03;
+        }
+      }
+    }
+    if (this.boat) {
+      this.boat.position.y = -0.12 + Math.sin(G.time * 1.3) * 0.06;
+      this.boat.rotation.z = Math.sin(G.time * 1.1) * 0.04;
+      this.gull.rotation.y = Math.sin(G.time * 0.4) * 1.2;
+    }
+    this.makeT -= dt;
+    if (this.makeT <= 0) {
+      this.makeT = this.def.every * growMul();
+      if (this.pile.count < this.pile.cap) {
+        const from = this.group.localToWorld(this.animals.length ? pick(this.animals).m.position.clone().setY(0.7) : this.from.clone());
+        this.pile.add(this.def.item, getItem(this.def.item), from, this.def.model === 'pier' ? 1.0 : 0.8);
+        if (this.def.model === 'pier') G.fx.burst(from, [0x9fdcf5, 0xd6f2ff, 0xffffff], 6, 1.4, 2.6, 0.08, 0.6);
+      }
+    }
+  }
+}
+function angleTo(a, b, k) {
+  let d = ((b - a + PI) % (PI * 2)) - PI;
+  if (d < -PI) d += PI * 2;
+  return a + d * Math.min(1, k);
+}
+
 // ---------------- Decorations ----------------
 export class Decor {
   constructor(def, animate) {
@@ -795,14 +911,14 @@ export class Decor {
     this.group.position.set(def.pad[0], 0, def.pad[1]);
     G.scene.add(this.group);
     if (this.kind === 'flowers') {
-      this.group.add(vmesh(M.flowersDecorGeo(), true, true));
+      this.group.add(smesh(M.flowersDecorGeo(), true, true));
     } else if (this.kind === 'fountain') {
-      this.group.add(vmesh(M.fountainGeo(), true, true));
+      this.group.add(smesh(M.fountainGeo(), true, true));
       this.group.add(waterSurface(1.17, 0.497), waterSurface(0.47, 1.587));
       G.colliders.push({ c: [def.pad[0], def.pad[1], 1.5] });
       this.dropT = 0;
     } else if (this.kind === 'pond') {
-      this.group.add(vmesh(M.pondGeo(), false, true));
+      this.group.add(smesh(M.pondGeo(), false, true));
       this.group.add(waterSurface(2.82, 0.142, 1.3, 36));
       this.ducks = [];
       const dg = M.duckGeo();
@@ -813,16 +929,110 @@ export class Decor {
       }
       G.colliders.push({ c: [def.pad[0], def.pad[1], 3.2] });
     } else if (this.kind === 'windmill') {
-      this.group.add(vmesh(M.windmillGeo(), true, true));
+      this.group.add(smesh(M.windmillGeo(), true, true));
       this.blades = vmesh(M.bladesGeo(), true, false);
       this.blades.position.set(0, 4.7, 1.4);
       this.group.add(this.blades);
       G.colliders.push({ c: [def.pad[0], def.pad[1], 1.6] });
-    }
+    } else this.buildNew(def);
     if (animate) popIn(this.group);
+  }
+  buildNew(def) {
+    const k = this.kind;
+    const [x, z] = def.pad;
+    const col = (r, dx = 0, dz = 0) => G.colliders.push({ c: [x + dx, z + dz, r] });
+    if (k === 'boat') {
+      this.boat = new THREE.Group();
+      this.boat.add(smesh(M2.boatGeo(0x4f8fd8, true), true, true));
+      this.sail = vmesh(M2.sailGeo(), true, false);
+      this.sail.position.set(0.25, 0.95, 0);
+      this.boat.add(this.sail);
+      this.boat.rotation.y = 0.5;
+      this.group.add(this.boat);
+      const b = new Builder();
+      for (const dx of [-0.8, 0.8]) b.box(0.25, 0.3, 1.2, M.C.woodDark, dx, 0.15, 0);
+      this.boat.add(smesh(b.build(), true, true));
+      this.boat.children[0].position.y = 0.2;
+      this.sail.position.y += 0.2;
+      col(1.4);
+      return;
+    }
+    this.group.add(smesh(M2.decorGeo(k), true, true));
+    if (k === 'umbrellas') {
+      for (const [dx, dz] of [[-1.4, -0.6], [0.6, 0.2], [2.0, -1.2]]) col(0.25, dx, dz);
+    } else if (k === 'lighthouse') {
+      col(1.9);
+      this.beamMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      const cone = new THREE.ConeGeometry(1.6, 14, 12, 1, true);
+      cone.translate(0, -7, 0);
+      cone.rotateZ(Math.PI / 2);
+      this.beam = new THREE.Group();
+      this.beam.position.y = 7.8;
+      for (const s of [1, -1]) {
+        const m = new THREE.Mesh(cone, this.beamMat);
+        m.scale.x = s;
+        this.beam.add(m);
+      }
+      this.group.add(this.beam);
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.7, 10), G.lampMat);
+      lamp.position.y = 7.8;
+      this.group.add(lamp);
+    } else if (k === 'snowman') {
+      col(0.5, -1.0, 0);
+      col(0.4, 0.8, -0.4);
+    } else if (k === 'rink') {
+      col(0.4, -3.0, -2.5);
+      this.skaters = [];
+      for (let i = 0; i < 2; i++) {
+        const ch = M.buildCharacter({ shirt: [0xd0573f, 0x4f8fd8][i], pants: 0x3d5a80, hat: 'cap', hatColor: [0xf7f4ec, 0xf6cd45][i], skin: M.SKINS[i + 1], hair: M.HAIRS[i * 2] });
+        this.group.add(ch.group);
+        this.skaters.push({ ch, a: i * Math.PI, r: 1.6 + i * 0.5, s: 0.55 - i * 0.12 });
+      }
+    } else if (k === 'cabin') {
+      col(2.3, 0, 0);
+      const glass = new THREE.Mesh(M2.cabinWindows(), G.winMat);
+      this.group.add(glass);
+      this.smokeT = 0;
+    } else if (k === 'scarecrow') {
+      col(0.35);
+      for (const [dx, dz] of [[-1.3, 0.7], [1.2, 0.5], [0.9, -0.9]]) col(0.45, dx, dz);
+    } else if (k === 'lanterns') {
+      this.group.add(new THREE.Mesh(M2.lanternGlassGeo(), G.lampMat));
+      for (let i = 0; i < 5; i++) col(0.15, -3.4 + i * 1.7, 0);
+    } else if (k === 'gazebo') {
+      for (let i = 0; i < 6; i++) col(0.2, Math.cos((i / 6) * Math.PI * 2) * 1.8, Math.sin((i / 6) * Math.PI * 2) * 1.8);
+    }
   }
   update(dt) {
     if (this.blades) this.blades.rotation.z += dt * 0.6;
+    if (this.sail) this.sail.rotation.y = Math.sin(G.time * 0.8) * 0.15;
+    if (this.boat) this.boat.rotation.z = Math.sin(G.time * 1.1) * 0.015;
+    if (this.beam) {
+      this.beam.rotation.y += dt * 0.7;
+      this.beamMat.opacity = (G.night || 0) * 0.22;
+      this.beam.visible = (G.night || 0) > 0.02;
+    }
+    if (this.skaters)
+      for (const s of this.skaters) {
+        s.a += dt * s.s;
+        const ch = s.ch;
+        ch.group.position.set(Math.cos(s.a) * s.r * 1.25, 0.15, Math.sin(s.a) * s.r);
+        ch.group.rotation.y = -s.a + (s.s > 0 ? 0 : Math.PI);
+        const k = Math.sin(G.time * 3 + s.a);
+        ch.legL.rotation.x = k * 0.35;
+        ch.legR.rotation.x = -k * 0.35;
+        ch.armL.rotation.z = 0.6;
+        ch.armR.rotation.z = -0.6;
+        ch.root.rotation.z = k * 0.08;
+      }
+    if (this.smokeT !== undefined) {
+      this.smokeT -= dt;
+      if (this.smokeT <= 0) {
+        this.smokeT = 0.45;
+        const p = this.group.position;
+        G.fx.puff(_v.set(p.x + 1.3, 3.9, p.z - 0.4), 1, 0.28, 0xe8e8ec);
+      }
+    }
     if (this.ducks)
       for (const d of this.ducks) {
         d.a += dt * d.s;

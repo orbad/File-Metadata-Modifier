@@ -5,8 +5,9 @@ import { buildCharacter, disposeCharacter, SKINS, HAIRS, SHIRTS, PANTS, buildDog
 import { Stack, getItem, releaseItem } from './containers.js';
 import { collide } from './world.js';
 import { popIn } from './entities.js';
-import { angleLerp, clamp, rand, randi, pick, damp, vmesh } from './util.js';
+import { angleLerp, clamp, rand, randi, pick, damp, vmesh, MAT } from './util.js';
 import { PRODUCTS, SIDEWALK_Z, COOP, KENNEL, CASH_POS } from './data.js';
+import { perk } from './network.js';
 
 const _v = new THREE.Vector3();
 
@@ -126,6 +127,10 @@ function resolve(name) {
     const a = G.apiary;
     return a && { kind: 'pile', pile: a.pile, type: 'honey', x: a.pos.x, z: a.pos.z };
   }
+  if (kind === 'prod') {
+    const p = G.prods[key];
+    return p && { kind: 'pile', pile: p.pile, type: p.def.item, x: p.pos.x, z: p.pos.z };
+  }
   return null;
 }
 
@@ -134,7 +139,7 @@ export class Helper {
     this.def = def;
     const chef = def.look === 'chef';
     this.ch = buildCharacter({
-      hat: chef ? 'chef' : 'cap',
+      hat: chef ? 'chef' : def.hat || 'cap',
       hatColor: def.shirt,
       shirt: def.shirt,
       pants: chef ? 0x4a4e69 : 0x6b705c,
@@ -169,10 +174,10 @@ export class Helper {
     }
   }
   cap() {
-    return 4 + (G.S.up.helper || 0);
+    return 4 + (G.F.up.helper || 0);
   }
   get speed() {
-    return 3.3 * (1 + 0.1 * (G.S.up.helper || 0));
+    return 3.3 * (1 + 0.1 * (G.F.up.helper || 0)) * (1 + 0.12 * perk('swift'));
   }
   update(dt) {
     this.stack.cap = this.cap();
@@ -196,7 +201,7 @@ export class Helper {
             const r = f.harvest(this.target);
             if (r) {
               this.stack.add(f.type, getItem(f.type), r.world);
-              this.cool = 0.22;
+              this.cool = 0.22 / (1 + 0.12 * perk('swift'));
               if (r.golden) G.game.golden(f.type, r.world);
             }
             if (!this.target.ripe) {
@@ -358,7 +363,7 @@ export class Dog {
     this.m = buildDog();
     this.group = this.m.group;
     G.scene.add(this.group);
-    const kennel = vmesh(kennelGeo(), true, true);
+    const kennel = vmesh(kennelGeo(), true, true, MAT.scene);
     kennel.position.set(KENNEL.x, 0, KENNEL.z);
     kennel.rotation.y = 0.35;
     G.scene.add(kennel);

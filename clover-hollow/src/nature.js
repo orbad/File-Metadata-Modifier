@@ -11,6 +11,10 @@ export const U = {
   uDay: { value: 1 },
   uCloudTex: { value: null },
   uPlayer: { value: new THREE.Vector2(0, -4) },
+  uSnow: { value: 0 },
+  uAutumn: { value: 0 },
+  uBloom: { value: 0 },
+  uShore: { value: 0 },
 };
 
 // Tileable two-octave value noise, used as a slowly scrolling cloud-shadow map.
@@ -65,15 +69,90 @@ const GRASS_VERT = `
   gl_Position = projectionMatrix * mvPosition;
 `;
 
+// Seasons on any scenery: snow settles on upward faces, greens turn to autumn colours
+// (more so higher up, so canopies turn first) and spring trees get blossom speckles.
+const SEASON_FRAG = `
+  {
+    vec3 sc = diffuseColor.rgb;
+    float green = clamp( ( sc.g - max( sc.r, sc.b ) ) * 6.0, 0.0, 1.0 );
+    float hk = smoothstep( 0.05, 1.6, vWorldPos.y );
+    float nz = texture( uCloudTex, vWorldPos.xz * 0.11 + vWorldPos.y * 0.07 ).r;
+    if ( uAutumn > 0.0 ) {
+      vec3 warm = mix( vec3( 0.96, 0.58, 0.18 ), vec3( 0.86, 0.32, 0.2 ), smoothstep( 0.35, 0.7, nz ) );
+      warm = mix( warm, vec3( 0.98, 0.8, 0.3 ), smoothstep( 0.62, 0.85, nz ) );
+      float lum = dot( sc, vec3( 0.3, 0.55, 0.15 ) );
+      float ak = uAutumn * green * mix( 0.45, 1.0, hk );
+      diffuseColor.rgb = mix( sc, warm * ( 0.55 + lum * 0.9 ), ak );
+    }
+    if ( uBloom > 0.0 ) {
+      float sp = texture( uCloudTex, vWorldPos.xz * 1.3 + vWorldPos.y * 0.9 ).r;
+      float bk = uBloom * green * hk * smoothstep( 0.58, 0.64, sp );
+      diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 1.0, 0.8, 0.88 ), vec3( 1.0, 0.97, 0.97 ), step( 0.75, sp ) ), bk );
+    }
+    if ( uSnow > 0.0 ) {
+      float up = smoothstep( 0.5, 0.92, vWorldN.y );
+      // snow drifts in patches on the ground, and settles fully on roofs and branches
+      float drift = mix( smoothstep( 0.3, 0.55, nz + ( uSnow - 0.55 ) * 0.6 ), 1.0, smoothstep( 0.15, 0.6, vWorldPos.y ) );
+      float sk = clamp( uSnow * up * drift * 1.15, 0.0, 0.96 );
+      diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.97, 0.98, 1.0 ), sk );
+    }
+  }
+`;
+
+// Sway for trees: the higher a vertex, the more it moves with the wind.
+const SWAY_VERT = `
+  {
+    vec4 wp0 = modelMatrix * vec4( transformed, 1.0 );
+    float hk = max( wp0.y - 0.6, 0.0 );
+    hk = hk * hk * 0.012;
+    float gust = sin( wp0.x * 0.16 + uTime * 1.1 ) + 0.5 * sin( wp0.z * 0.21 + uTime * 1.9 );
+    transformed.x += hk * ( 0.9 + gust );
+    transformed.z += hk * 0.45 * gust;
+  }
+`;
+
+// Waves on the open sea, with a moving swash line on the beach.
+const SEA_VERT = `
+  {
+    vec4 wp0 = modelMatrix * vec4( transformed, 1.0 );
+    #ifdef SEA_Z
+      float sc0 = wp0.z, sa0 = wp0.x;
+    #else
+      float sc0 = wp0.x, sa0 = wp0.z;
+    #endif
+    float far = clamp( ( sc0 - uShore ) / 10.0, 0.0, 1.0 );
+    transformed.y += far * ( sin( sc0 * 0.45 - uTime * 1.3 + sa0 * 0.12 ) * 0.12 + sin( sa0 * 0.6 + uTime * 0.8 ) * 0.06 );
+  }
+`;
+const SEA_FRAG = `
+  #ifdef SEA_Z
+    float seaC = vWorldXZ.y, seaA = vWorldXZ.x;
+  #else
+    float seaC = vWorldXZ.x, seaA = vWorldXZ.y;
+  #endif
+  float swash = sin( uTime * 0.85 + seaA * 0.18 ) * 0.45;
+  float sd = seaC - uShore - sin( seaA * 0.35 + 1.0 ) * 0.6;
+  if ( sd < swash * 0.7 - 0.35 ) discard;
+  float depth = clamp( sd / 18.0, 0.0, 1.0 );
+  diffuseColor.rgb = mix( vec3( 0.45, 0.88, 0.86 ), vec3( 0.14, 0.47, 0.76 ), sqrt( depth ) );
+  float wv = sin( vWorldXZ.x * 1.3 + uTime * 1.1 ) * sin( vWorldXZ.y * 1.7 - uTime * 0.8 )
+           + 0.6 * sin( ( vWorldXZ.x - vWorldXZ.y ) * 2.3 + uTime * 1.5 );
+  diffuseColor.rgb *= 0.94 + 0.07 * wv;
+  float foam = smoothstep( 0.5, 0.0, abs( sd - swash * 0.7 + 0.05 ) ) + 0.45 * smoothstep( 0.3, 0.0, abs( sd - 1.7 - swash * 1.3 ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 1.0 ), clamp( foam, 0.0, 1.0 ) * 0.8 );
+`;
+
 /**
- * Adds drifting cloud shadows to a Lambert material, plus optional wind sway for
- * instanced grass (`grass`) or a rippling, glinting surface (`water`).
+ * Adds drifting cloud shadows to a Lambert material. Options:
+ * `grass` (instanced wind and player push), `water` (pond ripples), `season` (snow/autumn/blossom),
+ * `sway` (tree tops in the wind), `sea` (waves, depth colour and a swash line).
  */
 export function enhance(mat, opts = {}) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
+    if (opts.sea) sh.uniforms.uShore = { value: opts.shore };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWorldXZ;\nuniform float uTime;\nuniform vec2 uPlayer;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWorldXZ;\nvarying vec3 vWorldPos;\nvarying vec3 vWorldN;\nuniform float uTime;\nuniform vec2 uPlayer;\nuniform float uShore;')
       .replace(
         '#include <worldpos_vertex>',
         `#include <worldpos_vertex>
@@ -81,11 +160,18 @@ export function enhance(mat, opts = {}) {
   #ifdef USE_INSTANCING
     wxz = instanceMatrix * wxz;
   #endif
-  vWorldXZ = ( modelMatrix * wxz ).xz;`,
+  vWorldPos = ( modelMatrix * wxz ).xyz;
+  vWorldXZ = vWorldPos.xz;
+  vWorldN = normalize( mat3( modelMatrix ) * objectNormal );`,
       );
     if (opts.grass) sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', GRASS_VERT);
+    if (opts.sway) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SWAY_VERT);
+    if (opts.sea) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SEA_VERT);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWorldXZ;\nuniform float uTime;\nuniform float uCloud;\nuniform float uDay;\nuniform sampler2D uCloudTex;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec2 vWorldXZ;\nvarying vec3 vWorldPos;\nvarying vec3 vWorldN;\nuniform float uTime;\nuniform float uCloud;\nuniform float uDay;\nuniform sampler2D uCloudTex;\nuniform float uSnow;\nuniform float uAutumn;\nuniform float uBloom;\nuniform float uShore;',
+      )
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
@@ -94,6 +180,16 @@ export function enhance(mat, opts = {}) {
       );
     // Grass blades are lit like the ground on both sides, so no dark back faces.
     if (opts.grass) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize( vNormal );');
+    if (opts.season) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + SEASON_FRAG);
+    if (opts.sea) {
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + SEA_FRAG)
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+  totalEmissiveRadiance += vec3( 0.85, 0.95, 1.0 ) * smoothstep( 1.15, 1.45, wv ) * ( 0.1 + 0.35 * uDay );`,
+        );
+    }
     if (opts.water) {
       sh.fragmentShader = sh.fragmentShader
         .replace(
@@ -110,15 +206,17 @@ export function enhance(mat, opts = {}) {
         );
     }
   };
-  mat.customProgramCacheKey = () => 'nature' + (opts.grass ? '-grass' : '') + (opts.water ? '-water' : '');
+  if (opts.seaZ) mat.defines = Object.assign(mat.defines || {}, { SEA_Z: '' });
+  const key = ['grass', 'water', 'season', 'sway', 'sea', 'seaZ'].filter((k) => opts[k]).join('-');
+  mat.customProgramCacheKey = () => 'nature-' + key;
   mat.needsUpdate = true;
   return mat;
 }
 
 // ---------- Grass ----------
-function tuftGeometry() {
+function tuftGeometry(cBase = 0x67a845, cTip = 0xa6dc78) {
   const pos = [], col = [], nor = [];
-  const base = new THREE.Color(0x67a845), tip = new THREE.Color(0xa6dc78), c = new THREE.Color();
+  const base = new THREE.Color(cBase), tip = new THREE.Color(cTip), c = new THREE.Color();
   for (let b = 0; b < 3; b++) {
     const a = (b / 3) * Math.PI * 2 + rand(-0.4, 0.4);
     const ca = Math.cos(a), sa = Math.sin(a);
@@ -149,7 +247,14 @@ function tuftGeometry() {
 }
 
 /** Scatters wind-blown grass tufts over open ground. `isFree(x, z)` rejects paths, plots and buildings. */
-export function buildGrass(scene, isFree, avoid = []) {
+const GRASS = {
+  meadow: [0x67a845, 0xa6dc78, 1],
+  coast: [0x5e9f45, 0xb2dc7a, 0.8],
+  alpine: [0x5f8a62, 0xb9d2b4, 0.45],
+  autumn: [0x8a9a3f, 0xd8c060, 0.85],
+};
+export function buildGrass(scene, isFree, avoid = [], biome = 'meadow') {
+  const [gBase, gTip, dens] = GRASS[biome] || GRASS.meadow;
   const spots = [];
   const ok = (x, z) => {
     if (!isFree(x, z)) return false;
@@ -157,7 +262,7 @@ export function buildGrass(scene, isFree, avoid = []) {
     return true;
   };
   // Half the tufts gather in soft clumps, the rest spread evenly.
-  for (let i = 0; i < 4000 && spots.length < 2700; i++) {
+  for (let i = 0; i < 4000 && spots.length < 2700 * dens; i++) {
     const cx = rand(-21.7, 21.7), cz = rand(-31.7, 4.1);
     if (!ok(cx, cz)) continue;
     const n = 5 + Math.floor(Math.random() * 9);
@@ -167,18 +272,19 @@ export function buildGrass(scene, isFree, avoid = []) {
       if (ok(x, z)) spots.push([x, z]);
     }
   }
-  for (let i = 0; i < 26000 && spots.length < 5400; i++) {
+  for (let i = 0; i < 26000 && spots.length < 5400 * dens; i++) {
     const x = rand(-21.7, 21.7), z = rand(-31.7, 4.1);
     if (ok(x, z)) spots.push([x, z]);
   }
-  for (let i = 0; i < 6000 && spots.length < 6600; i++) {
+  for (let i = 0; i < 6000 && spots.length < 6600 * dens; i++) {
     const x = rand(-34, 34), z = rand(-42, 4);
     if (Math.abs(x) < 22.2 && z > -32.2) continue;
+    if (biome === 'coast' && x > 16) continue;
     spots.push([x, z]);
   }
-  for (let i = 0; i < 900; i++) spots.push([rand(-40, 40), rand(11.2, 20)]);
-  const mat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { grass: true });
-  const mesh = new THREE.InstancedMesh(tuftGeometry(), mat, spots.length);
+  if (biome !== 'coast') for (let i = 0; i < 900 * dens; i++) spots.push([rand(-40, 40), rand(11.2, 20)]);
+  const mat = enhance(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { grass: true, season: true });
+  const mesh = new THREE.InstancedMesh(tuftGeometry(gBase, gTip), mat, spots.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
   const e = new THREE.Euler(), c = new THREE.Color();
   spots.forEach(([x, z], i) => {
@@ -212,6 +318,132 @@ let _waterMat = null;
 function waterMat() {
   if (!_waterMat) _waterMat = enhance(new THREE.MeshLambertMaterial({ color: 0x5fc0e6 }), { water: true });
   return _waterMat;
+}
+
+/** The open sea east of the beach: a wide plane whose near edge is cut by the swash line. */
+export function seaSurface({ shore, axis = 'x', x0, x1, z0, z1 }) {
+  const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0, 60, 50);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate((x0 + x1) / 2, 0.03, (z0 + z1) / 2);
+  const mesh = new THREE.Mesh(geo, enhance(new THREE.MeshLambertMaterial({ color: 0xffffff }), { sea: true, shore, seaZ: axis === 'z' }));
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// ---------- Weather: drifting leaves, petals or snow ----------
+const WEATHER = {
+  leaves: { n: 90, cols: [0xe8662f, 0xf6a531, 0xc9452e, 0xf2c84b], fall: 0.9, size: 0.16 },
+  petals: { n: 70, cols: [0xffc4d6, 0xffe0ea, 0xffffff], fall: 0.55, size: 0.11 },
+  snow: { n: 260, cols: [0xffffff, 0xf2f7ff], fall: 1.1, size: 0.07 },
+};
+class Weather {
+  constructor(scene) {
+    const geo = new THREE.PlaneGeometry(1, 0.7);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false });
+    this.max = 260;
+    this.mesh = new THREE.InstancedMesh(geo, mat, this.max);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.p = [];
+    for (let i = 0; i < this.max; i++) this.p.push({ x: 0, y: -1, z: 0, ph: rand(0, 6), sp: rand(0.7, 1.3), rx: rand(0, 6), ry: rand(0, 6) });
+    scene.add(this.mesh);
+    this.kind = null;
+    this.amount = 0;
+    this.m = new THREE.Matrix4();
+    this.q = new THREE.Quaternion();
+    this.e = new THREE.Euler();
+    this.s = new THREE.Vector3();
+    this.v = new THREE.Vector3();
+    this.c = new THREE.Color();
+  }
+  set(kind) {
+    if (kind === this.kind) return;
+    this.kind = kind;
+    if (!kind) {
+      this.mesh.count = 0;
+      return;
+    }
+    const W = WEATHER[kind];
+    for (let i = 0; i < this.max; i++) {
+      this.mesh.setColorAt(i, this.c.set(W.cols[i % W.cols.length]));
+      this.p[i].y = -1;
+    }
+    this.mesh.instanceColor.needsUpdate = true;
+  }
+  update(dt, amount) {
+    if (!this.kind) return;
+    const W = WEATHER[this.kind];
+    const n = Math.round(W.n * amount);
+    this.mesh.count = n;
+    if (!n) return;
+    const cx = G.camTarget.x, cz = G.camTarget.z;
+    const t = G.time;
+    for (let i = 0; i < n; i++) {
+      const p = this.p[i];
+      if (p.y < 0 || Math.abs(p.x - cx) > 20 || Math.abs(p.z - cz) > 17) {
+        p.x = cx + rand(-19, 19);
+        p.z = cz + rand(-16, 12);
+        p.y = p.y < -0.5 ? rand(0.5, 9) : rand(7, 9);
+      }
+      const sway = Math.sin(t * 1.3 * p.sp + p.ph);
+      p.y -= W.fall * p.sp * dt;
+      p.x += (0.35 + sway * 0.5) * dt;
+      p.z += Math.cos(t * 0.9 + p.ph) * 0.25 * dt;
+      p.rx += dt * 2.1 * p.sp;
+      p.ry += dt * 1.4;
+      const s = W.size * (this.kind === 'snow' ? 1 : 0.8 + 0.4 * Math.abs(sway));
+      this.q.setFromEuler(this.e.set(p.rx, p.ry, sway));
+      this.m.compose(this.v.set(p.x, p.y, p.z), this.q, this.s.set(s, s, s));
+      this.mesh.setMatrixAt(i, this.m);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+let weather = null;
+export function buildWeather(scene) {
+  weather = new Weather(scene);
+}
+
+// What each biome looks like in each season: snow, autumn, blossom, drifting particles.
+const LOOKS = {
+  meadow: [
+    { bloom: 1, fx: 'petals', sky: 0xd9ecff },
+    { fx: null, sky: 0xbfe8ff },
+    { autumn: 0.85, fx: 'leaves', sky: 0xf2dcc2 },
+    { snow: 0.8, fx: 'snow', sky: 0xdfe9f5 },
+  ],
+  coast: [{ bloom: 0.6, fx: 'petals' }, { fx: null }, { autumn: 0.25, fx: null }, { fx: null, sky: 0xcfe6f5 }],
+  alpine: [
+    { snow: 0.5, bloom: 0.4, fx: null },
+    { snow: 0.42, fx: null },
+    { snow: 0.62, autumn: 0.35, fx: 'snow' },
+    { snow: 0.9, fx: 'snow', sky: 0xe6eef8 },
+  ],
+  autumn: [
+    { autumn: 0.55, bloom: 0.3, fx: 'leaves' },
+    { autumn: 0.65, fx: 'leaves' },
+    { autumn: 0.95, fx: 'leaves', sky: 0xf6d8b4 },
+    { autumn: 0.7, snow: 0.4, fx: 'snow', sky: 0xe8e4ea },
+  ],
+};
+const _sky = new THREE.Color();
+/** Eases the season look towards `look` (for the given biome and season index). `instant` snaps. */
+export function updateWeather(dt, biome, seasonIdx, instant = false) {
+  const L = (LOOKS[biome] || LOOKS.meadow)[seasonIdx] || {};
+  const k = instant ? 1 : 1 - Math.exp(-dt * 0.4);
+  U.uSnow.value += ((L.snow || 0) - U.uSnow.value) * k;
+  U.uAutumn.value += ((L.autumn || 0) - U.uAutumn.value) * k;
+  U.uBloom.value += ((L.bloom || 0) - U.uBloom.value) * k;
+  G.snowy = U.uSnow.value > 0.5;
+  if (L.sky) G.seasonSky = (G.seasonSky || new THREE.Color(L.sky)).lerp(_sky.set(L.sky), k);
+  else G.seasonSky = null;
+  if (weather) {
+    weather.set(L.fx || null);
+    weather.amount = weather.amount || 0;
+    const want = L.fx ? (G.night > 0.5 && L.fx !== 'snow' ? 0.4 : 1) : 0;
+    weather.amount += (want - weather.amount) * (instant ? 1 : 1 - Math.exp(-dt * 0.5));
+    weather.update(dt, weather.amount);
+  }
 }
 
 // ---------- Birds ----------

@@ -1,22 +1,26 @@
-// Boot: renderer, icons, world, game loop and title screen.
+// Boot: renderer, icons, loading and switching farms, the game loop and the title screen.
 import * as THREE from 'three';
 import { G } from './state.js';
-import { createRenderer, createScene, buildTerrain, buildScenery, updateCamera, free } from './world.js';
-import { enhance, buildGrass, buildBirds, U } from './nature.js';
+import { createRenderer, createScene, buildTerrain, buildScenery, updateCamera, free, resetReserved } from './world.js';
+import { enhance, buildGrass, buildBirds, buildWeather, updateWeather, U } from './nature.js';
 import { FX } from './fx.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
-import { Game, loadSave } from './game.js';
+import { Game } from './game.js';
+import { MapView } from './mapview.js';
 import * as M from './models.js';
-import { Builder, vmesh, fmt } from './util.js';
-import { PRODUCTS, UNLOCKS } from './data.js';
+import * as M2 from './models2.js';
+import { Builder, vmesh, fmt, MAT } from './util.js';
+import { PRODUCTS, UNLOCKS, FARM, useFarm, FARM_DEFS } from './data.js';
+import * as NET from './network.js';
 
 const $ = (id) => document.getElementById(id);
+const PI = Math.PI;
 
 function iconBuilders() {
   const basket = new Builder();
   basket.cyl(0.42, 0.32, 0.42, 10, 0xc98a4b, 0, 0.21, 0);
-  basket.torus(0.42, 0.05, 5, 14, 0xa66a3e, 0, 0.42, 0, Math.PI / 2, 0, 0);
+  basket.torus(0.42, 0.05, 5, 14, 0xa66a3e, 0, 0.42, 0, PI / 2, 0, 0);
   basket.torus(0.36, 0.035, 5, 14, 0xa66a3e, 0, 0.42, 0, 0, 0, 0);
   basket.ball(0.15, 1, 0xe2453c, -0.12, 0.48, 0.05);
   basket.ball(0.14, 1, 0xf6cd45, 0.14, 0.47, -0.04);
@@ -40,7 +44,60 @@ function iconBuilders() {
   crate.box(0.8, 0.5, 0.6, 0xd38c57, 0, 0.25, 0);
   for (const y of [0.12, 0.38]) crate.box(0.82, 0.08, 0.62, 0xa66a3e, 0, y, 0);
   for (let i = 0; i < 3; i++) crate.ball(0.12, 1, [0xe2453c, 0xf6cd45, 0xf07f2c][i], -0.22 + i * 0.22, 0.58, 0);
-  return { basket, boot, sprout, tag, crate };
+
+  const heart = new Builder();
+  heart.box(0.5, 0.5, 0.26, 0xef5b6c, 0, 0.42, 0, 0, 0, PI / 4);
+  heart.ball(0.255, 1, 0xef5b6c, -0.177, 0.6, 0, 1, 1, 0.52);
+  heart.ball(0.255, 1, 0xef5b6c, 0.177, 0.6, 0, 1, 1, 0.52);
+  heart.ball(0.07, 0, 0xffc4cc, -0.2, 0.72, 0.12);
+  const star = new Builder();
+  star.cyl(0.24, 0.24, 0.2, 10, 0xf6c12d, 0, 0.5, 0, PI / 2, 0, 0);
+  for (let i = 0; i < 5; i++) {
+    const a = PI / 2 + (i * 2 * PI) / 5;
+    star.cone(0.17, 0.44, 4, 0xffd23f, Math.cos(a) * 0.36, 0.5 + Math.sin(a) * 0.36, 0, 0, 0, a - PI / 2);
+  }
+  const moon = new Builder();
+  for (let i = -4; i <= 4; i++) {
+    const a = i * 0.33;
+    moon.ball(0.19 * (1 - Math.abs(i) / 6.5), 1, 0xf6e27a, 0.12 - Math.cos(a) * 0.36, 0.5 + Math.sin(a) * 0.4, 0);
+  }
+  for (const [x, y, s] of [[0.32, 0.8, 0.07], [0.42, 0.42, 0.05], [0.22, 0.2, 0.04]]) moon.ball(s, 0, 0xfff7c4, x, y, 0);
+  const scroll = new Builder();
+  scroll.box(0.62, 0.72, 0.03, 0xf6ead0, 0, 0.5, 0);
+  for (const y of [0.14, 0.86]) scroll.cyl(0.07, 0.07, 0.74, 8, 0xd9b77e, 0, y, 0, 0, 0, PI / 2);
+  for (let i = 0; i < 4; i++) scroll.box(0.4 - (i % 2) * 0.1, 0.035, 0.035, 0xb8a07a, -0.02, 0.68 - i * 0.12, 0.02);
+  scroll.cyl(0.1, 0.1, 0.04, 10, 0xe2453c, 0.18, 0.26, 0.03, PI / 2, 0, 0);
+  const drop = new Builder();
+  drop.ball(0.3, 1, 0x4fa8e8, 0, 0.4, 0);
+  drop.cone(0.29, 0.46, 12, 0x4fa8e8, 0, 0.63, 0);
+  drop.ball(0.07, 0, 0xd6f0ff, -0.12, 0.5, 0.2);
+  const gear = new Builder();
+  gear.cyl(0.36, 0.36, 0.16, 14, 0x9aa3ad, 0, 0.5, 0, PI / 2, 0, 0);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * 2 * PI;
+    gear.box(0.16, 0.16, 0.16, 0x8a939d, Math.cos(a) * 0.4, 0.5 + Math.sin(a) * 0.4, 0, 0, 0, a);
+  }
+  gear.cyl(0.12, 0.12, 0.18, 10, 0x5c636b, 0, 0.5, 0, PI / 2, 0, 0);
+  const seeds = new Builder();
+  seeds.box(0.5, 0.66, 0.08, 0xf2dfb2, 0, 0.42, 0);
+  seeds.box(0.52, 0.14, 0.09, 0x58b947, 0, 0.68, 0);
+  seeds.box(0.36, 0.3, 0.09, 0xffffff, 0, 0.38, 0);
+  seeds.cyl(0.02, 0.02, 0.16, 4, 0x4fae4a, 0, 0.36, 0.06);
+  seeds.ball(0.07, 0, 0x5dbb57, 0.05, 0.45, 0.06, 1.4, 0.6, 0.6);
+  seeds.ball(0.07, 0, 0x6dc45e, -0.05, 0.42, 0.06, 1.4, 0.6, 0.6);
+  for (const [x, y] of [[-0.32, 0.12], [0.34, 0.1], [0.28, 0.2]]) seeds.ball(0.06, 0, 0xb8864a, x, y, 0.12, 1, 1.4, 1);
+  const map = new Builder();
+  const panel = [0x8fd16a, 0x7cc25b, 0x8fd16a];
+  for (let i = 0; i < 3; i++) map.box(0.34, 0.03, 0.8, panel[i], -0.34 + i * 0.34, 0.08 + (i % 2) * 0.05, 0, 0, 0, i % 2 ? -0.28 : 0.28);
+  map.box(0.12, 0.035, 0.5, 0x5fa8d3, 0.02, 0.15, 0.05, 0, 0.5, 0.0);
+  map.cyl(0.02, 0.02, 0.3, 4, 0x8a6a50, 0.18, 0.28, -0.12);
+  map.ball(0.09, 1, 0xe2453c, 0.18, 0.45, -0.12);
+  const book = new Builder();
+  book.box(0.66, 0.14, 0.86, 0x3f8f33, 0, 0.12, 0);
+  book.box(0.6, 0.12, 0.8, 0xfffaf0, 0.03, 0.14, 0);
+  book.box(0.66, 0.03, 0.86, 0x58b947, 0, 0.215, 0);
+  book.ball(0.11, 1, 0xffd23f, 0.05, 0.26, 0.05, 1, 0.3, 1);
+  return { basket, boot, sprout, tag, crate, heart, star, moon, scroll, drop, gear, seeds, map, book };
 }
 
 function renderIcons(renderer) {
@@ -54,17 +111,42 @@ function renderIcons(renderer) {
     G.iconURL[key] = cv.toDataURL();
   };
   for (const t in PRODUCTS) add(t, M.itemMesh(t), -0.6, 0.55, 0.95);
-  const bill = new THREE.Mesh(M.billGeo(), M.MAT.vc);
+  const bill = new THREE.Mesh(M.billGeo(), MAT.vc);
   bill.rotation.set(0.3, 0.5, 0.2);
   add('bill', bill, 0, 0.9, 1.0);
   const tree = vmesh(M.appleTree());
   tree.add(vmesh(M.appleFruit()));
   add('appletree', tree, -0.5, 0.35, 0.95);
+  for (const t of ['lemon', 'chestnut']) {
+    const ft = vmesh(M2.fruitTreeGeo(t));
+    ft.add(vmesh(M2.fruitGeo(t)));
+    add(t + 'tree', ft, -0.5, 0.35, 0.95);
+  }
   add('farmhand', M.buildCharacter({ hat: 'cap', hatColor: 0x5aa469, shirt: 0x5aa469, pants: 0x6b705c, backpack: true }).group, 0.5, 0.25, 0.95);
+  add('sunhand', M.buildCharacter({ hat: 'sun', shirt: 0xe8455a, pants: 0x6b705c, backpack: true }).group, 0.5, 0.25, 0.95);
   add('chef', M.buildCharacter({ hat: 'chef', apron: true, shirt: 0xf4f1ea, pants: 0x4a4e69 }).group, 0.5, 0.25, 0.95);
   add('kitchen', vmesh(M.kitchenGeo()), -0.5, 0.55, 0.95);
   add('oven', vmesh(M.ovenGeo()), -0.5, 0.45, 0.95);
   add('press', vmesh(M.pressGeo()), -0.5, 0.4, 0.95);
+  for (const id of ['kettle', 'stand', 'smoker', 'stewpot', 'loom', 'vat', 'gpress', 'roaster', 'griddle']) add(id, vmesh(M2.convGeo(id)), -0.5, 0.45, 0.95);
+  for (const model of ['pier', 'sheep', 'cows', 'logs', 'maple']) {
+    const g = vmesh(M2.producerGeo(model));
+    const an = M2.PROD_ANIMALS[model];
+    if (an) {
+      for (let i = 0; i < 2; i++) {
+        const a = vmesh(an[0] === 'sheep' ? M2.sheepGeo() : M2.cowGeo());
+        a.position.set(i ? 0.9 : -0.8, 0, i ? 0.5 : -0.2);
+        a.rotation.y = i ? -0.6 : 0.7;
+        g.add(a);
+      }
+    }
+    if (model === 'pier') {
+      const boat = vmesh(M2.boatGeo(0xe8455a, false));
+      boat.position.set(6, 0, 1.8);
+      g.add(boat);
+    }
+    add('p_' + model, g, -0.5, model === 'pier' ? 0.7 : 0.5, 0.95);
+  }
   add('truck', vmesh(M.truckGeo()), -2.3, 0.4, 1.0);
   add('chicken', vmesh(M.chickenGeo()), 0.7, 0.3, 0.95);
   add('register', vmesh(M.registerGeo()), -0.4, 0.45, 0.95);
@@ -76,6 +158,18 @@ function renderIcons(renderer) {
   bl.position.set(0, 4.7, 1.4);
   wm.add(bl);
   add('windmill', wm, -0.4, 0.3, 0.95);
+  const yellow = new THREE.MeshBasicMaterial({ color: 0xffe9a8 });
+  for (const kind of ['umbrellas', 'lighthouse', 'snowman', 'rink', 'cabin', 'scarecrow', 'lanterns', 'gazebo']) {
+    const g = vmesh(M2.decorGeo(kind));
+    if (kind === 'lanterns') g.add(new THREE.Mesh(M2.lanternGlassGeo(), yellow));
+    if (kind === 'cabin') g.add(new THREE.Mesh(M2.cabinWindows(), yellow));
+    add(kind, g, -0.4, kind === 'rink' ? 0.8 : 0.45, 0.95);
+  }
+  const boat = vmesh(M2.boatGeo());
+  const sail = vmesh(M2.sailGeo());
+  sail.position.set(0, 0.5, 0);
+  boat.add(sail);
+  add('boat', boat, -0.9, 0.35, 0.95);
   const clover = vmesh(M.cloverGeo());
   clover.rotation.x = 0.9;
   add('clover', clover, 0, 0.2, 1.0);
@@ -88,12 +182,22 @@ function renderIcons(renderer) {
   }
   add('hive', hives, -0.4, 0.4, 0.95);
   const ib = iconBuilders();
-  add('up_cap', vmesh(ib.basket.build()), -0.5, 0.6, 0.95);
-  add('up_speed', vmesh(ib.boot.build()), -1.2, 0.35, 0.95);
-  add('up_grow', vmesh(ib.sprout.build()), -0.5, 0.4, 0.95);
-  add('up_price', vmesh(ib.tag.build()), -0.5, 0.6, 0.95);
-  add('up_shelf', vmesh(ib.crate.build()), -0.5, 0.6, 0.95);
-  add('up_helper', M.buildCharacter({ hat: 'cap', hatColor: 0xe9c46a, shirt: 0xe9c46a, pants: 0x6b705c }).group, 0.4, 0.2, 0.95);
+  add('basket', vmesh(ib.basket.build()), -0.5, 0.6, 0.95);
+  add('boot', vmesh(ib.boot.build()), -1.2, 0.35, 0.95);
+  add('sprout', vmesh(ib.sprout.build()), -0.5, 0.4, 0.95);
+  add('tag', vmesh(ib.tag.build()), -0.5, 0.6, 0.95);
+  add('crate', vmesh(ib.crate.build()), -0.5, 0.6, 0.95);
+  add('hat', M.buildCharacter({ hat: 'cap', hatColor: 0xe9c46a, shirt: 0xe9c46a, pants: 0x6b705c }).group, 0.4, 0.2, 0.95);
+  add('gear', vmesh(ib.gear.build()), -0.3, 0.15, 0.95);
+  add('heart', vmesh(ib.heart.build()), -0.3, 0.15, 0.95);
+  add('goldstar', vmesh(ib.star.build()), -0.3, 0.15, 0.95);
+  add('moon', vmesh(ib.moon.build()), -0.2, 0.1, 0.95);
+  add('scroll', vmesh(ib.scroll.build()), -0.3, 0.15, 0.95);
+  add('drop', vmesh(ib.drop.build()), -0.3, 0.25, 0.95);
+  add('seeds', vmesh(ib.seeds.build()), -0.35, 0.2, 0.95);
+  add('map', vmesh(ib.map.build()), -0.3, 0.75, 0.95);
+  add('book', vmesh(ib.book.build()), -0.5, 0.7, 0.95);
+  G.iconURL.up_cap = G.iconURL.basket;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   U.uCloud.value = cloud;
 }
@@ -103,6 +207,7 @@ function resize() {
   G.renderer.setSize(w, h, false);
   G.camera.aspect = w / h;
   G.camera.updateProjectionMatrix();
+  if (G.map) G.map.resize(w, h);
 }
 
 function hasWebGL() {
@@ -114,6 +219,111 @@ function hasWebGL() {
   }
 }
 
+// ---------- building and tearing down a farm ----------
+const KEEP = new Set([MAT.vc, MAT.scene, MAT.tree]);
+function disposeScene(scene) {
+  const mats = new Set();
+  scene.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (!KEEP.has(m)) mats.add(m);
+    if (o.isInstancedMesh) o.dispose();
+  });
+  for (const m of mats) {
+    if (m.map) m.map.dispose();
+    m.dispose();
+  }
+}
+
+function resetWorldState() {
+  Object.assign(G, {
+    colliders: [],
+    fields: {},
+    shelves: {},
+    convs: {},
+    pads: {},
+    helpers: [],
+    customers: [],
+    decor: {},
+    prods: {},
+    wild: {},
+    coop: null,
+    apiary: null,
+    truck: null,
+    dog: null,
+    cashier: null,
+    popping: [],
+    cash: null,
+    player: null,
+    clovers: null,
+    rainbowK: 0,
+    rainbowLeft: 0,
+    seasonSky: null,
+  });
+}
+
+/** Builds the world for farm `id` (the current scene, if any, is torn down first). */
+function buildFarm(id) {
+  if (G.scene) disposeScene(G.scene);
+  resetWorldState();
+  useFarm(id);
+  G.S.farm = id;
+  G.F = NET.farmRec(id);
+  createScene();
+  resetReserved();
+  G.fx = new FX(G.scene);
+  G.game = new Game();
+  buildTerrain(G.scene);
+  buildScenery(G.scene);
+  buildGrass(G.scene, (x, z) => free(x, z, 0.25), UNLOCKS.filter((d) => d.pad).map((d) => [d.pad[0], d.pad[1], 1.35]), FARM.biome);
+  buildBirds(G.scene);
+  buildWeather(G.scene);
+  G.game.build();
+  updateWeather(0, FARM.biome, NET.season().i, true);
+  resize();
+}
+
+/** Travel: saves this farm, builds the next one and hands over its savings at the register. */
+export function travelTo(id) {
+  if (G.travelling || !NET.owned(id)) return;
+  G.travelling = true;
+  G.game.save();
+  const fade = $('fade');
+  $('fadeText').textContent = `Off to ${FARM_DEFS[id].name}…`;
+  $('fadeIcon').src = G.iconURL[FARM_DEFS[id].start.shelf] || '';
+  fade.hidden = false;
+  fade.classList.remove('out');
+  void fade.offsetWidth;
+  fade.classList.add('on');
+  G.audio.travel();
+  setTimeout(() => {
+    NET.settle(id);
+    const prev = G.S.farm;
+    G.ui.clearWorldLabels();
+    if (G.map) G.map.close(true);
+    G.started = false;
+    NET.settle(prev);
+    buildFarm(id);
+    G.started = true;
+    const bank = Math.round(G.F.bank || 0);
+    G.F.bank = 0;
+    G.F.t = Date.now();
+    G.game.save();
+    G.ui.arrive(FARM.name, FARM.tagline);
+    fade.classList.remove('on');
+    fade.classList.add('out');
+    setTimeout(() => {
+      fade.hidden = true;
+      G.travelling = false;
+    }, 600);
+    if (bank > 0) {
+      setTimeout(() => {
+        G.cash.add(bank, new THREE.Vector3(0, 2.4, -1.7));
+        G.ui.toast(`${FARM.name} saved ${fmt(bank)} for you · pick it up at the register`, 'good');
+      }, 900);
+    }
+  }, 520);
+}
+
 async function start(hot) {
   if (!hasWebGL()) {
     $('loading').textContent = 'Clover Hollow needs 3D graphics (WebGL), which this browser has turned off. Try another browser, or switch on hardware acceleration.';
@@ -122,32 +332,32 @@ async function start(hot) {
   try {
     const canvas = $('c');
     G.renderer = createRenderer(canvas);
-    createScene();
+    G.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 220);
     try {
       await Promise.race([
         Promise.all([document.fonts.load('600 24px Fredoka'), document.fonts.load('700 24px Fredoka')]),
         new Promise((r) => setTimeout(r, 1800)),
       ]);
     } catch (e) {}
-    G.S = loadSave(hot && hot.save);
+    G.S = NET.loadSave(hot && hot.save);
     G.audio = new Sound();
     G.audio.sfxOn = G.S.settings.sfx;
     G.audio.musicOn = G.S.settings.music;
     renderIcons(G.renderer);
     $('cashIcon').src = G.iconURL.bill;
-    $('btnUpIcon').src = G.iconURL.up_cap;
+    $('btnUpIcon').src = G.iconURL.basket;
     $('luckIcon').src = G.iconURL.clover;
-    G.fx = new FX(G.scene);
+    $('mapIcon').src = G.iconURL.map;
+    $('bookIcon').src = G.iconURL.seeds;
+    enhance(MAT.vc);
+    enhance(MAT.scene, { season: true });
+    enhance(MAT.tree, { season: true, sway: true });
     G.ui = new UI();
-    G.game = new Game();
     G.dayT = 0.08;
-    enhance(M.MAT.vc);
-    buildTerrain(G.scene);
-    buildScenery(G.scene);
-    buildGrass(G.scene, (x, z) => free(x, z, 0.25), UNLOCKS.filter((d) => d.pad).map((d) => [d.pad[0], d.pad[1], 1.35]));
-    buildBirds(G.scene);
-    G.game.build();
-    resize();
+    NET.ensureRequests();
+    buildFarm(G.S.farm);
+    G.map = new MapView(G.renderer);
+    G.travel = travelTo;
     window.addEventListener('resize', resize);
     setupTitle();
     if (window.claude && window.claude.hot && window.claude.hot.snapshot) {
@@ -160,15 +370,22 @@ async function start(hot) {
       last = now;
       G.time += dt;
       G.dt = dt;
-      G.game.update(dt);
-      if (G.audio.ctx) G.audio.update();
-      G.ui.update(dt);
-      G.renderer.render(G.scene, G.camera);
+      if (G.map.open) {
+        G.map.update(dt);
+        if (G.audio.ctx) G.audio.update();
+        G.renderer.render(G.map.scene, G.map.camera);
+      } else {
+        G.game.update(dt);
+        if (G.audio.ctx) G.audio.update();
+        G.ui.update(dt);
+        G.renderer.render(G.scene, G.camera);
+      }
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
     G.ready = true;
     window.__farm = G;
+    window.__net = Object.assign({ FARM_DEFS }, NET);
   } catch (err) {
     console.error(err);
     $('loading').textContent = 'Sorry, the farm could not start on this device. Reloading the page may help.';
@@ -209,6 +426,10 @@ function setupLifecycle() {
         G.ui.closeModal();
         return true;
       }
+      if (G.map && G.map.open) {
+        G.map.close();
+        return true;
+      }
       return false;
     },
   };
@@ -217,8 +438,9 @@ function setupLifecycle() {
 function setupTitle() {
   const S = G.S;
   const offline = S.seen ? G.game.offlineEarnings() : 0;
+  NET.settleAll();
   if (S.seen) {
-    $('tagline').textContent = 'Welcome back to your valley';
+    $('tagline').textContent = S.farm === 'hollow' ? 'Welcome back to your valley' : `Welcome back to ${FARM.name}`;
     $('btnPlay').textContent = offline > 0 ? 'Collect and play' : 'Back to the farm';
   }
   if (offline > 0) {
@@ -236,7 +458,8 @@ function setupTitle() {
     setTimeout(() => ($('title').hidden = true), 600);
     G.started = true;
     document.body.classList.remove('intro');
-    if (S.quest.i === 0 && (S.stats.harvested || 0) === 0) {
+    G.ui.refreshHud();
+    if (S.farm === 'hollow' && G.F.quest.i === 0 && (S.stats.harvested || 0) === 0) {
       $('hint').hidden = false;
       const keyHint = matchMedia('(pointer: fine)').matches;
       if (keyHint) $('hint').querySelector('span').textContent = 'Drag or use WASD / arrow keys to walk';
@@ -252,6 +475,13 @@ function setupTitle() {
     S.seen = true;
     if (offline > 0) {
       setTimeout(() => G.game.earn(offline, G.player.pos.clone().setY(2.4), 'big'), 400);
+    }
+    if (S.migrated) {
+      delete S.migrated;
+      setTimeout(() => G.ui.openWelcome2(), 900);
+    } else if (S.level >= 3) {
+      const gift = NET.claimDaily();
+      if (gift) setTimeout(() => G.ui.openDaily(gift), 900);
     }
     G.game.save();
   });

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Clover Hollow</title>
-<meta name="claude:search" content="Clover Hollow is a cozy 3D farming and market game played in the browser. You walk a little farmer through a sunny low-poly valley, pick carrots and tomatoes, stock market stalls for visiting shoppers, collect cash and spend it to unlock new fields, kitchens, a chicken coop, helpers and decorations. It is a relaxing idle farm and trade game with soft music, a day and night cycle and no ads.">
+<meta name="claude:search" content="Clover Hollow is a cozy 3D farming and market game played in the browser. You grow a valley of four low-poly farms: a green meadow, a seaside bay with a fishing pier, a snowy mountain ridge and an autumn grove. Pick crops, cook jam, stew and pancakes, stock market stalls for shoppers, hire helpers, earn farm stars to buy new farms, and spend valley seeds on perks. Seasons, golden hour, rainbows, orders from the market town and product mastery keep it going. Relaxing idle farm and trade game with no ads.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#93d46c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -165,6 +165,150 @@ body.intro #hud{opacity:0}
 @keyframes breathe{50%{transform:scale(1.04)}}
 #loading{color:#fff;font-size:18px;text-shadow:0 2px 0 rgba(0,0,0,.3);text-align:center}
 #credits{font-size:13px;color:rgba(255,255,255,.9);font-weight:500;text-align:center}
+/* ---------- valley: side buttons, chips, banners ---------- */
+#btnBook{height:76px;gap:1px;position:relative}
+#btnBook img{width:36px;height:36px}
+#btnBook span{font-weight:700;font-size:14px;line-height:1}
+#btnBook em,#btnMap em{font-style:normal;font-size:11px;color:#8a6a50;margin-top:2px}
+#btnBook.bump{animation:bump .5s cubic-bezier(.3,1.6,.5,1)}
+#btnBook.dot::after{content:"";position:absolute;right:-3px;top:-3px;width:16px;height:16px;border-radius:50%;background:var(--red);border:2px solid #fff;animation:pulse 1.4s ease-in-out infinite}
+#chips{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 4px);display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+body.intro #chips,body.mapOn #chips{opacity:0}
+.chip{pointer-events:auto;position:relative;display:flex;align-items:center;gap:4px;background:rgba(255,250,240,.94);border:2px solid var(--edge);border-radius:999px;padding:3px 10px 3px 6px;font-size:13px;box-shadow:0 3px 0 rgba(90,60,30,.18);overflow:hidden}
+.chip img{width:24px;height:24px}
+.chip span{color:var(--green-d);font-weight:700}
+.chip u{position:absolute;left:10px;right:10px;bottom:2px;height:3px;border-radius:3px;background:rgba(0,0,0,.06);text-decoration:none}
+.chip u s{display:block;height:100%;width:0;border-radius:3px;background:currentColor;opacity:.45;text-decoration:none}
+.sdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#9fd987;box-shadow:inset 0 -2px 0 rgba(0,0,0,.15)}
+.s0 .sdot{background:#ef8fae}.s1 .sdot{background:#ffd23f}.s2 .sdot{background:#e8662f}.s3 .sdot{background:#9fc6e8}
+.chip.s0{color:#c2577a}.chip.s1{color:#c99a12}.chip.s2{color:#c2541f}.chip.s3{color:#4f86b8}
+.chip b{color:var(--ink)}
+#chipGold{background:linear-gradient(90deg,#ffe58a,#ffc857);border-color:#f2b632;color:#7a4a00}
+#chipRain{background:linear-gradient(90deg,#ffb3c1,#ffe58a,#a8e6a1,#9fd3f5,#c9b3ff);border-color:#fff;color:#4a3426}
+#starBanner,#arrive{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%) scale(.5);opacity:0;pointer-events:none;text-align:center;transition:transform .45s cubic-bezier(.3,1.6,.5,1),opacity .3s}
+#starBanner.on,#arrive.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.sb{display:flex;justify-content:center;gap:6px;margin-bottom:6px}
+.sb i,.starList i,.reqs i,.pst i,#mapStars i,.fst i,.mst i{display:inline-block;width:40px;height:40px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 2.5l5.1 10.6 11.6 1.5-8.5 8 2.2 11.5L20 28.4 9.6 34.1l2.2-11.5-8.5-8 11.6-1.5z' fill='%23e6dccb' stroke='%23cbbda4' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+.sb i.on,.starList i.on,.reqs i.on,.pst i.on,#mapStars i.on,.fst i.on,.mst i.on{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 2.5l5.1 10.6 11.6 1.5-8.5 8 2.2 11.5L20 28.4 9.6 34.1l2.2-11.5-8.5-8 11.6-1.5z' fill='%23ffd23f' stroke='%23e8a317' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.sb i{width:56px;height:56px}
+.sb i.new{animation:starPop .8s .2s cubic-bezier(.3,1.8,.5,1) both}
+@keyframes starPop{from{transform:scale(0) rotate(-90deg)}}
+#sbText{display:inline-flex;flex-direction:column;align-items:center;gap:4px;background:var(--paper);border-radius:18px;padding:8px 16px;box-shadow:var(--shadow);font-size:17px}
+#sbText span{display:flex;align-items:center;color:var(--green-d)}
+#sbText img{width:26px;height:26px}
+#arrive h2{margin:0;font-size:clamp(34px,9vw,52px);color:#fff;text-shadow:0 4px 0 rgba(60,40,20,.45),0 10px 24px rgba(0,0,0,.25)}
+#arrive p{margin:4px 0 0;font-size:18px;color:#fff;text-shadow:0 2px 0 rgba(60,40,20,.5)}
+#luBonus img+img{margin-left:8px}
+/* ---------- travel fade ---------- */
+#fade{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(circle at 50% 45%,#fff6dc,#f5d79a);opacity:0;transition:opacity .5s;pointer-events:none;color:var(--ink);font-size:22px}
+#fade.on{opacity:1;pointer-events:auto}
+#fade img{width:96px;height:96px;animation:hop .5s ease-in-out infinite alternate}
+@keyframes hop{to{transform:translateY(-14px) rotate(6deg)}}
+/* ---------- valley map ---------- */
+body.mapOn #hud,body.mapOn #labels,body.mapOn #touch,body.mapOn #vig{display:none}
+#mapUI{position:fixed;inset:0;pointer-events:none;z-index:5}
+#mapTop{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left))}
+.mapTitle{pointer-events:auto;display:flex;align-items:center;gap:12px;background:var(--paper);border:2px solid var(--edge);border-radius:999px;padding:6px 16px;box-shadow:var(--shadow);font-size:20px}
+#mapStars{display:flex;align-items:center;gap:2px;font-size:16px;color:#7a4a00}
+#mapStars i{width:26px;height:26px}
+#mapClose{pointer-events:auto;width:52px;height:52px;border-radius:50%;background:var(--paper);border:2px solid var(--edge);box-shadow:var(--shadow);font-size:30px;line-height:1;display:grid;place-items:center}
+#mapPins{position:absolute;inset:0}
+.pin{pointer-events:auto;position:absolute;left:0;top:0;display:flex;align-items:center;gap:6px;background:var(--paper);border:3px solid var(--c,#e9d6b4);border-radius:16px;padding:4px 10px 4px 4px;box-shadow:0 4px 0 rgba(60,40,20,.25);white-space:nowrap;text-align:left;will-change:transform;transition:background .2s}
+.pin::after{content:"";position:absolute;left:50%;bottom:-11px;margin-left:-9px;border:9px solid transparent;border-bottom:0;border-top-color:var(--c,#e9d6b4)}
+.pin .pic{width:38px;height:38px;border-radius:10px;background:#f3ead8}
+.pt{display:flex;flex-direction:column;line-height:1.1}
+.pt b{font-size:15px}
+.pst{display:flex;gap:1px;margin:1px 0}
+.pst i{width:16px;height:16px}
+.pinfo{display:flex;align-items:center;font-size:12px;color:#8a6a50}
+.pinfo img{width:18px;height:18px}
+.pinfo em{font-style:normal;color:#b07a00}
+.pin.here{background:#fff3c4}
+.pin.sel{transform-origin:50% 100%;box-shadow:0 0 0 4px rgba(255,255,255,.7),0 4px 0 rgba(60,40,20,.25)}
+.pin.locked{opacity:.92}
+.pin.locked .pic{filter:grayscale(.6)}
+.lock{display:inline-block;width:14px;height:14px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Crect x='2' y='6' width='10' height='7' rx='2' fill='%238a6a50'/%3E%3Cpath d='M4.5 6V4.5a2.5 2.5 0 0 1 5 0V6' fill='none' stroke='%238a6a50' stroke-width='1.6'/%3E%3C/svg%3E") center/contain no-repeat}
+.pin.town{--c:#cbbda4}
+#mapCard{pointer-events:auto;position:absolute;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(440px,calc(100% - 24px));background:var(--paper);border:3px solid var(--edge);border-radius:24px;padding:12px 14px;box-shadow:0 8px 0 rgba(90,60,30,.25);animation:min .3s cubic-bezier(.3,1.4,.5,1)}
+.mHead{display:flex;align-items:center;gap:10px;border-left:6px solid var(--c);padding-left:8px}
+.mHead img{width:50px;height:50px}
+.mHead b{display:block;font-size:21px}
+.mHead span{font-size:14px;color:#8a6a50}
+.starList{display:flex;flex-wrap:wrap;gap:4px 12px;margin:8px 0 4px}
+.starList span{display:flex;align-items:center;gap:3px;font-size:13px;color:#a08a70}
+.starList span.ok{color:var(--ink)}
+.starList i{width:20px;height:20px}
+.mbar,.req u,.mcell u{display:block;height:8px;border-radius:9px;background:#efe2c8;overflow:hidden;text-decoration:none}
+.mbar b,.req u s,.mcell u s{display:block;height:100%;background:var(--green);border-radius:9px;text-decoration:none}
+#mapCard .hint{margin:8px 2px}
+.mActs{display:flex;gap:8px;justify-content:flex-end}
+.mActs .buy{padding:4px 18px}
+.buy.alt{background:#f2b632;box-shadow:0 4px 0 #c98a12}
+.goods{display:flex;flex-wrap:wrap;gap:2px;margin:-4px 0 6px}
+.goods img{width:38px;height:38px}
+.reqs{display:flex;flex-wrap:wrap;gap:8px 14px;margin:6px 2px 10px;font-size:15px}
+.reqs span{display:flex;align-items:center;gap:3px;color:#b5442f}
+.reqs span.ok{color:var(--green-d)}
+.reqs i{width:22px;height:22px}
+.reqs img{width:26px;height:26px}
+.reqs em{font-style:normal;color:#8a6a50;font-size:13px}
+/* ---------- almanac ---------- */
+h3.sec{margin:10px 4px 2px;font-size:16px;color:#8a6a50}
+h3.sec em{font-style:normal;font-weight:500;font-size:13px}
+.tabs{display:flex;gap:4px;margin:-4px 0 8px;overflow-x:auto}
+.tabs button{flex:1;min-height:40px;padding:0 10px;border-radius:12px;background:#f3ead8;font-size:14px;white-space:nowrap}
+.tabs button.on{background:var(--green);color:#fff;box-shadow:0 3px 0 var(--green-d)}
+.seedBank{display:flex;align-items:center;gap:10px;background:#eef8e6;border-radius:16px;padding:8px 10px;margin-bottom:4px}
+.seedBank img{width:52px;height:52px}
+.seedBank b{display:block;font-size:26px;line-height:1;color:var(--green-d)}
+.seedBank span{font-size:13px;color:#7a5f48;font-weight:500}
+.buy.seed{background:#8a6ad8;box-shadow:0 4px 0 #6a4ab8}
+.buy.seed.no{background:#cfc3ad;box-shadow:0 4px 0 #b3a68d}
+.req{background:#f6eedd;border-radius:16px;padding:8px 10px;margin:8px 0}
+.req>b{font-size:15px}
+.ritems{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.ritem{display:flex;align-items:center;gap:4px;flex:1;min-width:110px;flex-wrap:wrap}
+.ritem img{width:34px;height:34px}
+.ritem span{font-size:14px}
+.ritem u{flex-basis:100%;height:6px}
+.ritem.ok{opacity:.55}
+.rrew{display:flex;align-items:center;gap:2px;font-weight:700;color:var(--green-d)}
+.rrew img{width:26px;height:26px}
+.rrew span{display:flex;align-items:center;margin-left:10px;color:#6a4ab8}
+.mastery{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.mcell{background:#f6eedd;border-radius:14px;padding:8px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:3px}
+.mcell img{width:44px;height:44px}
+.mcell b{font-size:14px}
+.mcell em{font-style:normal;font-size:12px;color:#8a6a50}
+.mcell u{width:100%;height:6px}
+.mst{display:flex;gap:0}
+.mst i{width:15px;height:15px}
+.seasonRow{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:14px;margin:4px 0}
+.seasonRow b{display:flex;align-items:center;gap:6px;width:92px;flex:none}
+.seasonRow div{display:flex;flex-wrap:wrap}
+.seasonRow img{width:34px;height:34px}
+.seasonRow.now{background:#fff3c4}
+.farmRow{display:flex;align-items:center;gap:10px;padding:8px;border-left:6px solid var(--c);border-radius:12px;background:#f6eedd;margin:6px 0}
+.farmRow img{width:44px;height:44px}
+.farmRow b{display:block}
+.farmRow span{font-size:13px;color:#8a6a50}
+.farmRow div{flex:1}
+.farmRow.locked{opacity:.6}
+.fst{display:flex}
+.fst i{width:20px;height:20px}
+.daily{text-align:center}
+.streak{display:flex;justify-content:center;gap:6px}
+.streak i{width:34px;height:34px;border-radius:50%;background:#efe2c8;display:grid;place-items:center;font-style:normal;font-size:14px;color:#a08a70}
+.streak i.on{background:var(--yellow);color:#7a4a00;box-shadow:0 3px 0 #e8a317}
+.gift{display:flex;justify-content:center;gap:22px;margin:10px 0 16px;font-size:26px;font-weight:700;color:var(--green-d)}
+.gift span{display:flex;align-items:center;gap:2px}
+.gift img{width:44px;height:44px}
+.buy.big{width:100%;justify-content:center;min-height:56px;font-size:22px}
+.welcome{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px 12px;align-items:center;margin-bottom:14px}
+.welcome img{width:52px;height:52px}
+.welcome p{margin:0;font-size:15px;font-weight:500}
+@media (min-aspect-ratio:6/5){#mapCard{left:auto;right:max(12px,env(safe-area-inset-right));transform:none;width:min(400px,40%);bottom:max(12px,env(safe-area-inset-bottom));max-height:calc(100% - 90px);overflow:auto}}
+@media (max-height:560px){.sideBtn{width:56px;height:56px;font-size:10px}.sideBtn img{width:30px;height:30px}#btnLuck,#btnBook{height:60px}#btnBook em,#btnMap em{display:none}#side{gap:7px}}
 @media (max-width:420px){#quest{grid-template-columns:46px minmax(0,1fr) auto;gap:8px}#qIcon{width:46px;height:46px}#qText{font-size:14px}.sideBtn{width:60px;height:64px}.sideBtn img{width:36px;height:36px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -188,12 +332,15 @@ body.intro #hud{opacity:0}
     <div id="qReward"></div>
   </div>
   <div id="side">
+    <button class="sideBtn" id="btnMap" aria-label="Valley map" hidden><img id="mapIcon" alt=""><em>Valley</em></button>
+    <button class="sideBtn" id="btnBook" aria-label="Valley almanac" hidden><img id="bookIcon" alt=""><span id="seedText">0</span><em>Almanac</em></button>
     <button class="sideBtn" id="btnLuck" aria-label="Lucky clovers" hidden><img id="luckIcon" alt=""><span id="luckText">0</span><i id="luckBar"><b></b></i></button>
     <button class="sideBtn" id="btnUp" aria-label="Tool shed upgrades"><img id="btnUpIcon" alt="">Tool shed</button>
     <button class="sideBtn" id="btnSet" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zm8.3 2.2-1.9-.3a6.7 6.7 0 0 0-.7-1.7l1.1-1.6a.9.9 0 0 0-.1-1.1l-1-1a.9.9 0 0 0-1.1-.1l-1.6 1.1a6.7 6.7 0 0 0-1.7-.7l-.3-1.9a.9.9 0 0 0-.9-.7h-1.4a.9.9 0 0 0-.9.7l-.3 1.9a6.7 6.7 0 0 0-1.7.7L6.3 5.1a.9.9 0 0 0-1.1.1l-1 1a.9.9 0 0 0-.1 1.1l1.1 1.6a6.7 6.7 0 0 0-.7 1.7l-1.9.3a.9.9 0 0 0-.7.9v1.4c0 .4.3.8.7.9l1.9.3c.2.6.4 1.2.7 1.7l-1.1 1.6a.9.9 0 0 0 .1 1.1l1 1c.3.3.8.4 1.1.1l1.6-1.1c.5.3 1.1.6 1.7.7l.3 1.9c.1.4.5.7.9.7h1.4c.4 0 .8-.3.9-.7l.3-1.9c.6-.2 1.2-.4 1.7-.7l1.6 1.1c.4.2.8.2 1.1-.1l1-1c.3-.3.4-.8.1-1.1l-1.1-1.6c.3-.5.6-1.1.7-1.7l1.9-.3c.4-.1.7-.5.7-.9v-1.4c0-.4-.3-.8-.7-.9z" fill="#8a6a50"/></svg>Settings</button>
   </div>
 </div>
 <div id="fest" hidden><b>Market day!</b><span id="festText"></span><i id="festBar"><b></b></i></div>
+<div id="chips"><button class="chip" id="chipRain" hidden><b>Rainbow</b><span>golden crops</span></button><button class="chip" id="chipGold" hidden><b>Golden hour</b><span>+10%</span></button><button class="chip" id="chipSeason"></button></div>
 <div id="joy"><div id="knob"></div></div>
 <div id="hint" hidden><svg viewBox="0 0 34 34"><circle cx="17" cy="17" r="15" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="4 4"/><circle cx="17" cy="17" r="7" fill="#ffd23f"/></svg><span>Drag anywhere to walk</span></div>
 <div id="toasts"></div>
@@ -202,9 +349,13 @@ body.intro #hud{opacity:0}
   <h2>Level up!</h2>
   <div id="luBonus"></div>
 </div>
+<div id="starBanner" aria-live="polite"><div class="sb"></div><div id="sbText"></div></div>
+<div id="arrive" aria-live="polite"><h2 id="arName"></h2><p id="arTag"></p></div>
+<div id="mapUI" hidden><div id="mapPins"></div><div id="mapTop"><div class="mapTitle"><b>Valley map</b><span id="mapStars"></span></div><button id="mapClose" aria-label="Back to the farm">×</button></div><div id="mapCard"></div></div>
 <div id="modalBg"><div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><h2 id="modalTitle"></h2><button id="modalClose" aria-label="Close">×</button><div id="modalBody"></div></div></div>
+<div id="fade" hidden><img id="fadeIcon" alt=""><span id="fadeText"></span></div>
 <div id="title">
-  <div id="logo"><h1>Clover<span>Hollow</span></h1><p id="tagline">A cozy little farm and market</p></div>
+  <div id="logo"><h1>Clover<span>Hollow</span></h1><p id="tagline">A cozy valley of farms and markets</p></div>
   <div id="bottom">
     <div id="away" hidden></div>
     <div id="loading">Waking up the valley…</div>

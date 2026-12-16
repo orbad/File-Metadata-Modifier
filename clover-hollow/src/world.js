@@ -1,10 +1,11 @@
-// Renderer, camera, light, terrain and the static scenery of the valley.
+// Renderer, camera, light, terrain and the static scenery of each farm's biome.
 import * as THREE from 'three';
 import { G } from './state.js';
-import { Builder, vmesh, rand, pick, clamp, damp, lerp } from './util.js';
+import { Builder, vmesh, smesh, tmesh, rand, pick, clamp, damp, lerp } from './util.js';
 import * as M from './models.js';
-import { BOUNDS, FIELDS, COMPOST_POS } from './data.js';
-import { enhance } from './nature.js';
+import * as M2 from './models2.js';
+import { BOUNDS, FIELDS, COMPOST_POS, PRODUCERS, UNLOCKS, FARM, KENNEL } from './data.js';
+import { enhance, seaSurface } from './nature.js';
 
 export function createRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -34,14 +35,13 @@ export function createScene() {
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.5, 200);
+  if (!G.camera) G.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 220);
   G.scene = scene;
-  G.camera = camera;
   G.sun = sun;
   G.hemi = hemi;
   G.camTarget = new THREE.Vector3(0, 0, 0);
-  G.camZoom = 1;
-  return { scene, camera };
+  G.camZoom = G.camZoom || 1;
+  return { scene, camera: G.camera };
 }
 
 // Reserved rectangles where scattered decoration must not go.
@@ -49,35 +49,56 @@ const RESERVED = [];
 function reserve(x1, z1, x2, z2) {
   RESERVED.push([Math.min(x1, x2), Math.min(z1, z2), Math.max(x1, x2), Math.max(z1, z2)]);
 }
+export function resetReserved() {
+  RESERVED.length = 0;
+}
 export function free(x, z, pad = 0.4) {
   for (const r of RESERVED) if (x > r[0] - pad && x < r[2] + pad && z > r[1] - pad && z < r[3] + pad) return false;
+  if (FARM && FARM.biome === 'coast' && x > 21.6) return false;
   return true;
 }
 
+// Ground colours per biome: [base, patch A, patch B]
+const GROUND = {
+  meadow: [M.C.grass, M.C.grass2, 0xa3dc78],
+  coast: [0xbcd98a, 0xaacd7c, 0xe6dca8],
+  alpine: [0x9fbf98, 0x8fb08c, 0xbfd3c4],
+  autumn: [0xb3c466, 0xa3b45a, 0xd8b45a],
+};
+const PATH = { meadow: M.C.sand, coast: 0xf4e4b4, alpine: 0xc9b9a2, autumn: 0xe7c98f };
+
 export function buildTerrain(scene) {
-  // Grass with soft colour patches
-  const g = new THREE.PlaneGeometry(170, 140, 68, 56);
+  const biome = FARM.biome;
+  const [gA, gB, gC] = GROUND[biome];
+  const g = new THREE.PlaneGeometry(190, 150, 76, 60);
   g.rotateX(-Math.PI / 2);
-  g.translate(0, 0, -12);
+  g.translate(0, 0, -14);
   const cols = new Float32Array(g.attributes.position.count * 3);
-  const ca = new THREE.Color(M.C.grass), cb = new THREE.Color(M.C.grass2), cc = new THREE.Color(0xa3dc78);
+  const ca = new THREE.Color(gA), cb = new THREE.Color(gB), cc = new THREE.Color(gC);
+  const sand = new THREE.Color(0xf0dca0), wet = new THREE.Color(0xd9c48a);
   const tmp = new THREE.Color();
   for (let i = 0; i < g.attributes.position.count; i++) {
     const x = g.attributes.position.getX(i), z = g.attributes.position.getZ(i);
     const n = Math.sin(x * 0.21 + Math.cos(z * 0.17) * 2) * 0.5 + Math.sin(z * 0.13 - x * 0.07) * 0.5;
     tmp.copy(ca).lerp(n > 0 ? cc : cb, Math.abs(n) * 0.7);
+    if (biome === 'coast') {
+      const k = Math.max(clamp((x - 15.5 + Math.sin(z * 0.3) * 0.8) / 3.5, 0, 1), clamp((z - 10.4) / 0.6, 0, 1));
+      tmp.lerp(sand, k);
+      if (x > 22.5) tmp.lerp(wet, clamp((x - 22.5) / 2, 0, 1));
+      if (z > 11.2) tmp.lerp(wet, clamp((z - 11.2) / 1.0, 0, 1));
+    }
     cols[i * 3] = tmp.r;
     cols[i * 3 + 1] = tmp.g;
     cols[i * 3 + 2] = tmp.b;
   }
   g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  const ground = new THREE.Mesh(g, enhance(new THREE.MeshLambertMaterial({ vertexColors: true })));
+  const ground = new THREE.Mesh(g, MAT_GROUND());
   ground.receiveShadow = true;
   scene.add(ground);
 
   // Paths, plaza and road
   const b = new Builder();
-  const SAND = M.C.sand;
+  const SAND = PATH[biome];
   const strip = (x1, z1, x2, z2, w, c = SAND, y = 0.02) => {
     const len = Math.hypot(x2 - x1, z2 - z1);
     const ang = Math.atan2(z2 - z1, x2 - x1);
@@ -91,10 +112,11 @@ export function buildTerrain(scene) {
   strip(-11.5, -11.7, 11.5, -11.7, 1.7);
   strip(-11.5, -19.8, 11.5, -19.8, 1.7);
   strip(13.6, -2.7, 13.6, -6.6, 1.8);
-  strip(-40, 5.4, 40, 5.4, 1.6, 0xead2a0);
+  strip(-40, 5.4, 40, 5.4, 1.6, biome === 'alpine' ? 0xe6e0d6 : 0xead2a0);
   // plaza in front of the stalls
-  b.box(26.8, 0.022, 5.0, 0xd9c7a0, -1.2, 0.011, 2.45);
-  b.box(26.4, 0.026, 4.6, 0xf2e4c4, -1.2, 0.013, 2.45);
+  const plaza = biome === 'alpine' ? [0xa99a86, 0xcbbca6] : [0xd9c7a0, 0xf2e4c4];
+  b.box(26.8, 0.022, 5.0, plaza[0], -1.2, 0.011, 2.45);
+  b.box(26.4, 0.026, 4.6, plaza[1], -1.2, 0.013, 2.45);
   reserve(-14.4, 0.2, 12, 4.8);
   // road
   b.box(110, 0.02, 4.2, 0xb8ad96, 0, 0.01, 8.4);
@@ -102,102 +124,101 @@ export function buildTerrain(scene) {
   b.box(110, 0.022, 0.12, 0xa1967f, 0, 0.011, 10.45);
   for (let x = -54; x < 54; x += 3) b.box(1.4, 0.026, 0.14, 0xf7f0de, x, 0.013, 8.4);
   reserve(-60, 4.4, 60, 10.6);
-  const paths = vmesh(b.build(), false, true);
-  scene.add(paths);
+  // paths stay clear of snow and leaves, so they are not seasonal
+  scene.add(vmesh(b.build(), false, true));
 
-  // reserve farm areas
+  // keep scenery off the farmland, buildings and price tags
   for (const k in FIELDS) {
     const f = FIELDS[k];
     const w = f.cols * f.sp, d = (f.rows + 1) * f.sp;
     reserve(f.cx - w / 2 - 0.6, f.cz - d / 2 - f.sp - 0.6, f.cx + w / 2 + 0.6, f.cz + d / 2 + 0.6);
   }
+  for (const k in PRODUCERS) {
+    const p = PRODUCERS[k];
+    if (p.model === 'pier') reserve(p.x - 1, p.z - 1.6, p.x + 10, p.z + 1.6);
+    else reserve(p.x - p.area[0] - 0.6, p.z - p.area[1] - 0.6, p.x + p.area[0] + 0.6, p.z + p.area[1] + 0.6);
+    reserve(p.tableX - 1.2, p.tableZ - 1.2, p.tableX + 1.2, p.tableZ + 1.8);
+  }
+  for (const d of UNLOCKS) {
+    if (d.kind === 'decor') {
+      const wide = d.decor === 'pond' || d.decor === 'rink' || d.decor === 'lanterns';
+      reserve(d.pad[0] - (wide ? 4.2 : 2.8), d.pad[1] - (wide ? 3.4 : 2.6), d.pad[0] + (wide ? 4.2 : 2.8), d.pad[1] + (wide ? 3.4 : 2.6));
+    } else if (d.pad) reserve(d.pad[0] - 1.3, d.pad[1] - 1.3, d.pad[0] + 1.3, d.pad[1] + 1.3);
+  }
+  if (FARM.coop) reserve(12.5, -14, 20, -5.8);
+  if (FARM.apiary) reserve(-18.2, -20.6, -11.9, -16.4);
   reserve(-13.2, -1.5, 11, 1.2); // stalls
-  reserve(-13.6, -7.8, -11.4, -5.6); // kennel
-  reserve(-18.2, -20.6, -11.9, -16.4); // apiary and honey table
-  reserve(-2.2, -27, 2.2, -5.5); // converters
-  reserve(12.5, -14, 20, -5.8); // coop
+  reserve(KENNEL.x - 1, KENNEL.z - 0.9, KENNEL.x + 1, KENNEL.z + 0.9);
+  reserve(-2.2, -27, 2.2, -5.5); // stations
   reserve(-19, -9, -13.8, -3.2); // house
-  reserve(-17.5, -14.5, -11.5, -10); // flower garden
-  reserve(11.5, -25, 20.5, -17); // pond
-  reserve(-18.5, -28, -13.5, -23); // windmill
-  reserve(11.8, -0.8, 16.6, 4); // fountain
   reserve(COMPOST_POS.x - 1, COMPOST_POS.z - 1, COMPOST_POS.x + 1, COMPOST_POS.z + 1);
+  reserve(13.5, 4.5, 17.5, 7.2); // truck dock
+}
+function MAT_GROUND() {
+  return enhance(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: true });
 }
 
-export function buildScenery(scene) {
-  const b = new Builder();
-  // perimeter fence
-  M.fenceRun(b, -22, -32, 22, -32);
-  M.fenceRun(b, -22, -32, -22, 4.3);
-  M.fenceRun(b, 22, -32, 22, -1.5);
-  M.fenceRun(b, -22, 4.3, -15, 4.3);
-  G.colliders.push({ box: [-22.3, 4.05, -14.8, 4.55] });
-
-  // farmhouse
-  const hg = M.houseGeo();
-  const houseMesh = vmesh(hg, true, true);
-  houseMesh.position.set(-16.5, 0, -6.5);
-  scene.add(houseMesh);
-  G.colliders.push({ box: [-18.8, -8.4, -14.2, -3.4] });
-  // mailbox + sign near house
-  b.box(0.08, 1.0, 0.08, M.C.woodDark, -13.6, 0.5, -3.9);
-  b.box(0.3, 0.25, 0.45, 0x4f8fd8, -13.6, 1.1, -3.9);
-
-  // trees around the farm
+// Spread scenery around the farm: `place(b, x, z)` is called for spots outside the fence.
+function ring(b, count, minD, place, sides = [0.3, 0.6, 0.88]) {
   const pts = [];
-  const tryTree = (x, z, minD) => {
+  const tryAt = (x, z) => {
     for (const p of pts) if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < minD * minD) return false;
     pts.push([x, z]);
     return true;
   };
-  for (let i = 0; i < 900 && pts.length < 170; i++) {
+  for (let i = 0; i < count * 6 && pts.length < count; i++) {
     const side = Math.random();
     let x, z;
-    if (side < 0.3) {
-      x = rand(-40, -23.6);
-      z = rand(-48, 13);
-    } else if (side < 0.6) {
-      x = rand(23.6, 40);
-      z = rand(-48, 13);
-    } else if (side < 0.88) {
-      x = rand(-40, 40);
-      z = rand(-50, -33.6);
+    if (side < sides[0]) {
+      x = rand(-42, -23.6);
+      z = rand(-50, 13);
+    } else if (side < sides[1]) {
+      x = rand(23.6, 42);
+      z = rand(-50, 13);
+    } else if (side < sides[2]) {
+      x = rand(-42, 42);
+      z = rand(-52, -33.6);
     } else {
-      x = rand(-40, 40);
-      z = rand(12, 24);
+      x = rand(-42, 42);
+      z = rand(12, 25);
     }
-    if (!tryTree(x, z, 2.3)) continue;
-    const s = rand(0.85, 1.35);
-    if (Math.random() < 0.55) M.pineGeo(b, x, z, s);
-    else M.roundTreeGeo(b, x, z, s);
+    if (!tryAt(x, z)) continue;
+    place(b, x, z, rand(0.85, 1.35));
   }
-  // a few trees inside the fence corners
-  for (const [x, z, s] of [[-19.5, -1.5, 1.1], [19.8, -3.5, 1.0], [-19.8, -18.5, 1.2], [19.8, -28.5, 1.1], [-10.5, -29.5, 1.0], [10.5, -29.8, 0.95]]) {
-    M.roundTreeGeo(b, x, z, s);
-    G.colliders.push({ c: [x, z, 0.5] });
-  }
+}
 
-  // bushes along fence and scattered decorations
-  for (let i = 0; i < 40; i++) {
-    const t = Math.random();
-    const [x, z] = t < 0.33 ? [rand(-21, 21), -31.2] : t < 0.66 ? [-21.2, rand(-31, 3)] : [21.2, rand(-31, -2)];
-    M.bushGeo(b, x, z, rand(0.7, 1.2));
+export function buildScenery(scene) {
+  const biome = FARM.biome;
+  const b = new Builder(); // static scenery
+  const t = new Builder(); // trees and palms (they sway)
+  const fenceCol = { meadow: 0xe59b63, coast: 0xf7f4ec, alpine: 0x8b5a3c, autumn: 0xc98a4b }[biome];
+  M.fenceRun(b, -22, -32, 22, -32, fenceCol);
+  M.fenceRun(b, -22, -32, -22, 4.3, fenceCol);
+  if (biome !== 'coast') M.fenceRun(b, 22, -32, 22, -1.5, fenceCol);
+  M.fenceRun(b, -22, 4.3, -15, 4.3, fenceCol);
+  G.colliders.push({ box: [-22.3, 4.05, -14.8, 4.55] });
+
+  // farmhouse, with windows that light up at night
+  G.winMat = new THREE.MeshBasicMaterial({ color: 0xcfe8f5 });
+  const house = new THREE.Group();
+  if (biome === 'meadow') {
+    house.add(smesh(M.houseGeo(), true, true));
+    house.add(new THREE.Mesh(M2.hollowWindows(), G.winMat));
+  } else {
+    const h = M2.farmhouse(biome);
+    house.add(smesh(h.body, true, true));
+    house.add(new THREE.Mesh(h.glass, G.winMat));
   }
-  for (let i = 0; i < 400; i++) {
-    const x = rand(-21, 21), z = rand(-31, 4);
-    if (!free(x, z)) continue;
-    const r = Math.random();
-    if (r < 0.12) M.tuftGeo(b, x, z);
-    else if (r < 0.62) M.flowerGeo(b, x, z, pick([0xffffff, 0xf6cd45, 0xef8fae, 0x9b8bd4, 0xe76f51]));
-    else if (r < 0.9) M.rockGeo(b, x, z, rand(0.4, 0.8));
-  }
-  for (let i = 0; i < 160; i++) {
-    const x = rand(-45, 45), z = rand(-46, 22);
-    if (Math.abs(x) < 22 && z > -32 && z < 4.5) continue;
-    if (z > 4 && z < 11) continue;
-    if (Math.random() < 0.25) M.tuftGeo(b, x, z);
-    else M.flowerGeo(b, x, z, pick([0xffffff, 0xf6cd45, 0xef8fae]));
-  }
+  house.position.set(-16.5, 0, -6.5);
+  scene.add(house);
+  G.colliders.push({ box: [-18.8, -8.4, -14.2, -3.4] });
+  b.box(0.08, 1.0, 0.08, M.C.woodDark, -13.6, 0.5, -3.9);
+  b.box(0.3, 0.25, 0.45, 0x4f8fd8, -13.6, 1.1, -3.9);
+
+  if (biome === 'meadow') meadow(b, t);
+  else if (biome === 'coast') coast(b, t, scene);
+  else if (biome === 'alpine') alpine(b, t);
+  else autumn(b, t);
 
   // lamp posts
   const glass = new Builder();
@@ -207,11 +228,10 @@ export function buildScenery(scene) {
     M.lampGlassGeo(glass, x, z);
     G.colliders.push({ c: [x, z, 0.2] });
   }
-  const scenery = vmesh(b.build(), true, true);
-  scene.add(scenery);
+  scene.add(smesh(b.build(), true, true));
+  scene.add(tmesh(t.build(), true, true));
   G.lampMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
-  const glassMesh = new THREE.Mesh(glass.build(), G.lampMat);
-  scene.add(glassMesh);
+  scene.add(new THREE.Mesh(glass.build(), G.lampMat));
   G.lampPositions = lamps;
   const gc = document.createElement('canvas');
   gc.width = gc.height = 64;
@@ -232,17 +252,17 @@ export function buildScenery(scene) {
   }
 
   // compost bin
-  const comp = vmesh(M.compostGeo(), true, true);
+  const comp = smesh(M.compostGeo(), true, true);
   comp.position.set(COMPOST_POS.x, 0, COMPOST_POS.z);
   comp.rotation.y = 0.3;
   scene.add(comp);
   G.compostMesh = comp;
   G.colliders.push({ c: [COMPOST_POS.x, COMPOST_POS.z, 0.55] });
 
-  // butterflies
+  // butterflies (none in the snow)
   G.butterflies = [];
-  const wingCols = [0xffd23f, 0xffffff, 0xef8fae, 0x9fc6e8, 0xff9f43];
-  for (let i = 0; i < 9; i++) {
+  const wingCols = biome === 'autumn' ? [0xffb347, 0xffffff, 0xe8662f, 0xf6c12d] : [0xffd23f, 0xffffff, 0xef8fae, 0x9fc6e8, 0xff9f43];
+  for (let i = 0; i < (biome === 'alpine' ? 0 : 9); i++) {
     const grp = new THREE.Group();
     const c = pick(wingCols);
     const wg = M.butterflyWing(c);
@@ -257,13 +277,139 @@ export function buildScenery(scene) {
 
   // fireflies (night)
   const ffGeo = new THREE.IcosahedronGeometry(0.06, 0);
-  G.ffMat = new THREE.MeshBasicMaterial({ color: 0xfff59a, transparent: true, opacity: 0 });
+  G.ffMat = new THREE.MeshBasicMaterial({ color: biome === 'alpine' ? 0xcfe8ff : 0xfff59a, transparent: true, opacity: 0 });
   G.fireflies = [];
   for (let i = 0; i < 26; i++) {
     const m = new THREE.Mesh(ffGeo, G.ffMat);
     m.position.set(rand(-20, 20), rand(0.4, 1.6), rand(-30, 4));
     scene.add(m);
     G.fireflies.push({ m, ox: m.position.x, oz: m.position.z, t: rand(0, 10) });
+  }
+}
+
+function scatterInside(b, n, fn) {
+  for (let i = 0; i < n; i++) {
+    const x = rand(-21, 21), z = rand(-31, 4);
+    if (free(x, z)) fn(b, x, z, Math.random());
+  }
+}
+function cornerTrees(t, place) {
+  for (const [x, z, s] of [[-19.5, -1.5, 1.1], [19.8, -3.5, 1.0], [-19.8, -18.5, 1.2], [19.8, -28.5, 1.1], [-10.5, -29.5, 1.0], [10.5, -29.8, 0.95]]) {
+    if (!free(x, z, 0.2)) continue;
+    place(t, x, z, s);
+    G.colliders.push({ c: [x, z, 0.5] });
+  }
+}
+
+function meadow(b, t) {
+  ring(t, 170, 2.3, (bb, x, z, s) => (Math.random() < 0.55 ? M.pineGeo(bb, x, z, s) : M.roundTreeGeo(bb, x, z, s)));
+  cornerTrees(t, M.roundTreeGeo);
+  for (let i = 0; i < 40; i++) {
+    const r = Math.random();
+    const [x, z] = r < 0.33 ? [rand(-21, 21), -31.2] : r < 0.66 ? [-21.2, rand(-31, 3)] : [21.2, rand(-31, -2)];
+    M.bushGeo(b, x, z, rand(0.7, 1.2));
+  }
+  scatterInside(b, 400, (bb, x, z, r) => {
+    if (r < 0.12) M.tuftGeo(bb, x, z);
+    else if (r < 0.62) M.flowerGeo(bb, x, z, pick([0xffffff, 0xf6cd45, 0xef8fae, 0x9b8bd4, 0xe76f51]));
+    else if (r < 0.9) M.rockGeo(bb, x, z, rand(0.4, 0.8));
+  });
+  for (let i = 0; i < 160; i++) {
+    const x = rand(-45, 45), z = rand(-46, 22);
+    if (Math.abs(x) < 22 && z > -32 && z < 4.5) continue;
+    if (z > 4 && z < 11) continue;
+    if (Math.random() < 0.25) M.tuftGeo(b, x, z);
+    else M.flowerGeo(b, x, z, pick([0xffffff, 0xf6cd45, 0xef8fae]));
+  }
+}
+
+function coast(b, t, scene) {
+  // the sea fills everything east of the beach
+  scene.add(seaSurface({ shore: 23.4, x0: 21.5, x1: 130, z0: -95, z1: 4.0 }));
+  scene.add(seaSurface({ shore: 12.0, axis: 'z', x0: -130, x1: 130, z0: 10.9, z1: 70 }));
+  // the road crosses the water on a stone causeway
+  b.box(110, 0.012, 7.8, 0xbfb6a4, 77, 0.006, 7.9);
+  for (const z of [4.1, 11.7]) {
+    b.box(110, 0.32, 0.4, 0xa99f8c, 77.5, 0.16, z);
+    for (let x = 24; x < 70; x += 4) b.box(0.5, 0.55, 0.5, 0x968c7a, x, 0.27, z);
+  }
+  ring(t, 110, 3.0, (bb, x, z, s) => {
+    if (x > 22) return;
+    if (Math.random() < 0.7) M2.palmGeo(bb, x, z, s);
+    else M.roundTreeGeo(bb, x, z, s * 0.9);
+  }, [0.5, 0.5, 1.01]);
+  for (const [x, z, s] of [[-19.5, -1.5, 1.1], [-19.8, -18.5, 1.2], [-10.5, -29.5, 1.0], [10.5, -29.8, 0.95], [19.6, -2.8, 1.0], [20.2, -17.2, 1.15], [19.8, -23.5, 0.9]]) {
+    if (!free(x, z, 0.2)) continue;
+    M2.palmGeo(t, x, z, s);
+    G.colliders.push({ c: [x, z, 0.35] });
+  }
+  for (let i = 0; i < 30; i++) {
+    const r = Math.random();
+    const [x, z] = r < 0.5 ? [rand(-21, 15), -31.2] : [-21.2, rand(-31, 3)];
+    M.bushGeo(b, x, z, rand(0.6, 1.0));
+  }
+  scatterInside(b, 380, (bb, x, z, r) => {
+    if (x > 17) {
+      if (r < 0.35) M2.shellGeo(bb, x, z);
+      else if (r < 0.45) M.rockGeo(bb, x, z, rand(0.3, 0.6));
+      return;
+    }
+    if (r < 0.15) M.tuftGeo(bb, x, z);
+    else if (r < 0.5) M.flowerGeo(bb, x, z, pick([0xffffff, 0xf6cd45, 0x5fa8d3, 0xef8fae]));
+    else if (r < 0.7) M.rockGeo(bb, x, z, rand(0.4, 0.7));
+  });
+  for (let i = 0; i < 26; i++) M.rockGeo(b, rand(22.5, 26), rand(-40, 4), rand(0.5, 1.3));
+  for (let i = 0; i < 70; i++) M2.shellGeo(b, rand(17, 23), rand(-34, 4));
+  // a low sea wall of boulders along the south side of the road
+  for (let x = -40; x < 22; x += rand(0.9, 1.6)) M.rockGeo(b, x, rand(11.0, 11.5), rand(0.55, 0.95));
+  for (let i = 0; i < 14; i++) M.rockGeo(b, rand(-30, 22), rand(13, 17), rand(0.6, 1.3));
+}
+
+function alpine(b, t) {
+  ring(t, 190, 2.2, (bb, x, z, s) => M2.snowPineGeo(bb, x, z, s));
+  cornerTrees(t, M2.snowPineGeo);
+  // mountains on the skyline
+  for (let i = 0; i < 8; i++) M2.mountainGeo(b, -56 + i * 16 + rand(-4, 4), rand(-50, -42), rand(1.5, 2.2));
+  for (let i = 0; i < 3; i++) {
+    M2.mountainGeo(b, rand(-52, -40), -32 + i * 14 + rand(-3, 3), rand(1.1, 1.5));
+    M2.mountainGeo(b, rand(40, 52), -32 + i * 14 + rand(-3, 3), rand(1.1, 1.5));
+  }
+  scatterInside(b, 260, (bb, x, z, r) => {
+    if (r < 0.25) M2.snowBankGeo(bb, x, z, rand(0.6, 1.1));
+    else if (r < 0.45) M.rockGeo(bb, x, z, rand(0.4, 0.8));
+    else if (r < 0.52) M.bushGeo(bb, x, z, rand(0.5, 0.8));
+  });
+  for (let i = 0; i < 120; i++) {
+    const x = rand(-45, 45), z = rand(-46, 22);
+    if (Math.abs(x) < 22 && z > -32 && z < 4.5) continue;
+    if (z > 4 && z < 11) continue;
+    if (Math.random() < 0.6) M2.snowBankGeo(b, x, z, rand(0.8, 1.6));
+    else M.rockGeo(b, x, z, rand(0.6, 1.2));
+  }
+}
+
+function autumn(b, t) {
+  ring(t, 180, 2.3, (bb, x, z, s) => (Math.random() < 0.25 ? M.pineGeo(bb, x, z, s, 0x3f8a55, 0x2f6f45) : M2.autumnTreeGeo(bb, x, z, s)));
+  cornerTrees(t, M2.autumnTreeGeo);
+  for (let i = 0; i < 40; i++) {
+    const r = Math.random();
+    const [x, z] = r < 0.33 ? [rand(-21, 21), -31.2] : r < 0.66 ? [-21.2, rand(-31, 3)] : [21.2, rand(-31, -2)];
+    M2.leafPileGeo(b, x, z, rand(0.8, 1.3));
+  }
+  scatterInside(b, 380, (bb, x, z, r) => {
+    if (r < 0.3) M2.leafPileGeo(bb, x, z, rand(0.5, 0.9));
+    else if (r < 0.45) M.flowerGeo(bb, x, z, pick([0xf6c12d, 0xe8662f, 0xffffff]));
+    else if (r < 0.6) M.rockGeo(bb, x, z, rand(0.4, 0.7));
+    else if (r < 0.64) {
+      bb.cyl(0.04, 0.05, 0.14, 5, 0xf3e6cf, x, 0.07, z);
+      bb.sphere(0.12, 7, 4, 0xc9563a, x, 0.15, z, 1, 0.55, 1);
+    }
+  });
+  for (let i = 0; i < 160; i++) {
+    const x = rand(-45, 45), z = rand(-46, 22);
+    if (Math.abs(x) < 22 && z > -32 && z < 4.5) continue;
+    if (z > 4 && z < 11) continue;
+    M2.leafPileGeo(b, x, z, rand(0.6, 1.2));
   }
 }
 
@@ -278,13 +424,21 @@ const KEYS = [
   { t: 0.95, sky: 0xf8cdb8, sun: 0xffd2a8, si: 2.2, hi: 1.05, hs: 0xffeedd, hg: 0x8fbf6a },
   { t: 1.0, sky: 0xbfe8ff, sun: 0xfff1d6, si: 2.7, hi: 1.15, hs: 0xffffff, hg: 0x8fbf6a },
 ];
-const ca = new THREE.Color(), cb = new THREE.Color();
+// Each biome tints the daylight a little: [sky, ground bounce, sun].
+const BIOME_TINT = {
+  meadow: null,
+  coast: [0xa9e2ff, 0xb8cf8a, 0xfff4dc],
+  alpine: [0xc9def2, 0x93a8b4, 0xfff4ea],
+  autumn: [0xf4dcc0, 0xb8a060, 0xffe2b8],
+};
+const ca = new THREE.Color(), cb = new THREE.Color(), tc = new THREE.Color();
 function mixHex(a, b, t, out) {
   ca.set(a);
   cb.set(b);
   return out.copy(ca).lerp(cb, t);
 }
 export const DAY_LEN = 420;
+const WIN_DAY = new THREE.Color(0xcfe8f5), WIN_NIGHT = new THREE.Color(0xffd27a);
 
 export function updateSky(dt) {
   G.dayT = (G.dayT + dt / DAY_LEN) % 1;
@@ -295,16 +449,26 @@ export function updateSky(dt) {
   const k = clamp((t - a.t) / (b.t - a.t || 1), 0, 1);
   const s = k * k * (3 - 2 * k);
   mixHex(a.sky, b.sky, s, G.scene.background);
-  G.scene.fog.color.copy(G.scene.background);
   mixHex(a.sun, b.sun, s, G.sun.color);
-  G.sun.intensity = lerp(a.si, b.si, s);
+  mixHex(a.hg, b.hg, s, G.hemi.groundColor);
+  // biome tint, strongest at midday
+  const tint = BIOME_TINT[FARM.biome];
+  const day = t < 0.6 ? 1 : t < 0.7 ? 1 - (t - 0.6) / 0.1 : t > 0.95 ? (t - 0.95) / 0.05 : 0;
+  if (tint) {
+    G.scene.background.lerp(tc.set(tint[0]), 0.85 * day);
+    G.hemi.groundColor.lerp(tc.set(tint[1]), 0.7 * day);
+    G.sun.color.lerp(tc.set(tint[2]), 0.6 * day);
+  }
+  if (G.seasonSky) G.scene.background.lerp(G.seasonSky, 0.35 * day);
+  G.scene.fog.color.copy(G.scene.background);
+  G.sun.intensity = lerp(a.si, b.si, s) * (FARM.biome === 'alpine' ? 0.88 : 1);
   G.hemi.intensity = lerp(a.hi, b.hi, s) * (G.rainK ? 1 - G.rainK * 0.12 : 1);
   mixHex(a.hs, b.hs, s, G.hemi.color);
-  mixHex(a.hg, b.hg, s, G.hemi.groundColor);
-  // night factor for lamps/fireflies
+  // night factor for lamps/fireflies/windows
   const night = t > 0.68 && t < 0.95 ? Math.min(1, Math.min((t - 0.68) / 0.06, (0.95 - t) / 0.05)) : 0;
   G.night = night;
   G.lampMat.color.setRGB(1, 0.95, 0.75).multiplyScalar(0.75 + night * 0.6);
+  if (G.winMat) G.winMat.color.copy(WIN_DAY).lerp(WIN_NIGHT, Math.min(1, night * 1.2 + (t > 0.6 && t < 0.68 ? (t - 0.6) / 0.08 * 0.4 : 0)));
   G.ffMat.opacity = night * 0.9;
   G.glowMat.opacity = night * 0.85;
   if (G.onSky) G.onSky(t, night);

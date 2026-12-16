@@ -125,16 +125,23 @@ export class Builder {
   }
 }
 
+// vc: things you interact with (crops, items, characters).
+// scene: ground, buildings and scenery; picks up seasonal snow, autumn colour and blossom.
+// tree: like scene, plus a gentle sway in the wind.
 export const MAT = {
   vc: new THREE.MeshLambertMaterial({ vertexColors: true }),
+  scene: new THREE.MeshLambertMaterial({ vertexColors: true }),
+  tree: new THREE.MeshLambertMaterial({ vertexColors: true }),
 };
 
-export function vmesh(geo, cast = true, receive = false) {
-  const m = new THREE.Mesh(geo, MAT.vc);
+export function vmesh(geo, cast = true, receive = false, mat = MAT.vc) {
+  const m = new THREE.Mesh(geo, mat);
   m.castShadow = cast;
   m.receiveShadow = receive;
   return m;
 }
+export const smesh = (geo, cast = true, receive = false) => vmesh(geo, cast, receive, MAT.scene);
+export const tmesh = (geo, cast = true, receive = false) => vmesh(geo, cast, receive, MAT.tree);
 
 // Rounded rectangle path on a 2D canvas
 export function rrect(ctx, x, y, w, h, r) {
