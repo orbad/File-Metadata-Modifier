@@ -166,6 +166,7 @@ img.inl{width:20px;height:20px;vertical-align:-4px;margin:0 2px}
 #btnPlay:active{transform:translateY(4px);box-shadow:0 2px 0 var(--green-d)}
 @keyframes breathe{50%{transform:scale(1.04)}}
 #loading{color:#fff;font-size:20px;text-shadow:0 2px 0 rgba(0,0,0,.3);text-align:center}
+#noSave{background:rgba(255,248,231,.94);color:#5c4430;border-radius:16px;padding:10px 14px;font-size:15px;font-weight:600;text-align:center;line-height:1.35;box-shadow:0 4px 14px rgba(0,0,0,.15)}
 #credits{font-size:15px;color:rgba(255,255,255,.9);font-weight:600;text-align:center}
 /* ---------- valley: side buttons, chips, banners ---------- */
 #btnBook{height:76px;gap:1px;position:relative}
@@ -475,6 +476,7 @@ h3.sec em{font-style:normal;font-weight:600;font-size:15px}
   <div id="logo"><h1>Clover<span>Hollow</span></h1><p id="tagline">A cozy valley of farms and markets</p></div>
   <div id="bottom">
     <div id="away" hidden></div>
+    <div id="noSave" hidden>This window can’t keep your farm between visits. To save your progress, open the game in Chrome, Safari, Firefox or Edge.</div>
     <div id="loading">Waking up the valley…</div>
     <button id="btnPlay" hidden>Start farming</button>
     <div id="credits">Headphones on for gentle music · no ads, ever</div>

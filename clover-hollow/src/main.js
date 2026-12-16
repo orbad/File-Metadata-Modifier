@@ -514,6 +514,7 @@ function setupTitle() {
     $('away').innerHTML = `Your helpers kept busy while you were away.<b><img src="${G.iconURL.bill}" alt="">${fmt(offline)}</b>`;
     $('away').hidden = false;
   }
+  if (!NET.canSave()) $('noSave').hidden = false;
   $('loading').hidden = true;
   $('btnPlay').hidden = false;
   $('btnPlay').addEventListener('click', () => {

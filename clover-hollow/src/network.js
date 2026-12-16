@@ -6,6 +6,18 @@ import { rand, randi, pick } from './util.js';
 import { B, uniqueCurios } from './bonus.js';
 
 export const KEY = 'cloverHollow.save.v1';
+// Whether this browser keeps the save between visits. Each browser has its own save, so every
+// friend who opens the game gets their own farm. Some in-app file viewers block storage.
+export function canSave() {
+  try {
+    const k = KEY + '.probe';
+    localStorage.setItem(k, '1');
+    localStorage.removeItem(k);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 
 export function newFarmRecord(owned = false) {
   return { owned, unlocked: {}, padPaid: {}, up: {}, quest: { i: 0, prog: 0, gen: null }, world: null, truck: null, t: Date.now(), bank: 0, earned: 0 };

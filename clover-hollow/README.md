@@ -6,7 +6,9 @@ A cozy 3D farm-and-market game for the browser and Android. Walk your farmer thr
 
 **Android:** install `release/CloverHollow-4.0.apk` on the phone (allow installing from your browser or file manager when Android asks). The game runs fully offline and the app asks for no permissions. Version 4.0 installs over every earlier version and keeps your farms, stars, seeds, perks and trophies.
 
-**Browser:** open `dist/index.html` in a browser (serve the folder over HTTP, e.g. `python3 -m http.server` inside `dist/`).
+**Share with friends:** send them `release/CloverHollow-4.0.html`. It is the whole game in one file (game, 3D engine and font included) and runs with no internet. Each person who opens it in their own browser gets their own farm, saved in that browser, so nobody shares or overwrites anyone else's progress. To keep their farm, friends should open the file in Chrome, Safari, Firefox or Edge rather than a chat app's built-in preview; the title screen says so if it cannot save. You can also put the file on any static web host and send the link: that is the easiest way for phones, and every visitor still gets their own save. On Android the APK works too.
+
+**Browser:** open `dist/index.html` in a browser (serve the folder over HTTP, e.g. `python3 -m http.server` inside `dist/`). `npm run build` also writes the one-file version to `dist/CloverHollow.html`.
 
 - **Move:** drag anywhere on the screen, or use WASD / arrow keys. Scroll or pinch to zoom.
 - **Harvest:** walk over ripe crops, and past the fishing pier, sheep, cows, mushroom logs and maple taps to collect what they make.

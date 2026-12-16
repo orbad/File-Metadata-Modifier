@@ -1,6 +1,7 @@
 // Bundles src/main.js into dist/game.js and copies the HTML shell.
 // Also writes an offline copy for the Android app into android/app/src/main/assets,
-// with the Fredoka font embedded so the app never needs the network.
+// with the Fredoka font embedded so the app never needs the network, and a single
+// self-contained page (dist/CloverHollow.html) to share: game, font and all in one file.
 import { build } from 'esbuild';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -49,3 +50,16 @@ const notices = [
 ].join('\n');
 writeFileSync(`${ASSETS}/licenses.txt`, notices);
 console.log(`Android assets written to ${ASSETS}`);
+
+// ---------- one shareable file ----------
+// The same offline page with the game inlined. Each browser keeps its own save, so everyone
+// who opens a copy gets their own farm.
+const js = readFileSync('dist/game.js', 'utf8');
+if (js.includes('<!--')) throw new Error('game.js holds "<!--", which would break an inline script');
+const inline = js.replace(/<\/script/gi, '<\\/script');
+const tag = '<script src="game.js"></script>';
+if (!html.includes(tag)) throw new Error('index.html no longer loads game.js the expected way');
+const notice = `<!--\n${notices.replace(/--/g, '- -')}-->\n`;
+const single = html.replace(tag, () => `<script>${inline}</script>`).replace('<!DOCTYPE html>', () => `<!DOCTYPE html>\n${notice}`);
+writeFileSync('dist/CloverHollow.html', single);
+console.log(`Shareable page written to dist/CloverHollow.html (${(single.length / 1048576).toFixed(1)} MB)`);
