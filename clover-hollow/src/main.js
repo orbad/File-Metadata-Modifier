@@ -11,6 +11,14 @@ import { MapView } from './mapview.js';
 import * as M from './models.js';
 import * as M2 from './models2.js';
 import * as M3 from './models3.js';
+import * as M4 from './models4.js';
+import { CURIOS, BOOSTS } from './data4.js';
+import { refreshBonus, addBoost } from './bonus.js';
+import * as BONUS from './bonus.js';
+import * as TASKS from './tasks.js';
+import * as TRIPS from './trips.js';
+import * as LEGACY from './legacy.js';
+import * as DATA4 from './data4.js';
 import { Builder, vmesh, fmt, MAT } from './util.js';
 import { PRODUCTS, UNLOCKS, FARM, useFarm, FARM_DEFS, rocketBuilt } from './data.js';
 import * as NET from './network.js';
@@ -234,6 +242,10 @@ function renderIcons(renderer) {
   add('trophy', vmesh(M3.trophyGeo()), -0.3, 0.2, 0.95);
   add('planet', vmesh(M3.planetIconGeo()), -0.3, 0.35, 0.95);
   add('book', vmesh(ib.book.build()), -0.5, 0.7, 0.95);
+  // 4.0: curios, boosters and the new HUD pictures
+  for (const id in CURIOS) add('c_' + id, vmesh(M4.curioGeo(id)), -0.35, 0.3, 0.95);
+  for (const b of BOOSTS) add(b.icon, vmesh(M4.boostGeo(b.icon)), -0.4, 0.3, 0.95);
+  for (const id of M4.MISC_ICONS) add(id, vmesh(M4.miscGeo(id)), -0.4, id === 'museum' || id === 'chest' ? 0.4 : 0.25, 0.95);
   G.iconURL.up_cap = G.iconURL.basket;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   U.uCloud.value = cloud;
@@ -292,6 +304,7 @@ function resetWorldState() {
     cash: null,
     player: null,
     clovers: null,
+    digs: null,
     rainbowK: 0,
     rainbowLeft: 0,
     seasonSky: null,
@@ -389,6 +402,7 @@ async function start(hot) {
       ]);
     } catch (e) {}
     G.S = NET.loadSave(hot && hot.save);
+    refreshBonus();
     G.audio = new Sound();
     G.audio.sfxOn = G.S.settings.sfx;
     G.audio.musicOn = G.S.settings.music;
@@ -398,6 +412,9 @@ async function start(hot) {
     $('luckIcon').src = G.iconURL.clover;
     mapButton();
     $('bookIcon').src = G.iconURL.seeds;
+    $('tasksIcon').src = G.iconURL.clipboard;
+    $('boostIcon').src = G.iconURL.b_grow;
+    $('tripsIcon').src = G.iconURL.balloon;
     enhance(MAT.vc);
     enhance(MAT.scene, { season: true });
     enhance(MAT.tree, { season: true, sway: true });
@@ -435,6 +452,7 @@ async function start(hot) {
     G.ready = true;
     window.__farm = G;
     window.__net = Object.assign({ FARM_DEFS, rocketBuilt }, NET);
+    window.__v4 = { BONUS, TASKS, TRIPS, LEGACY, DATA4 };
   } catch (err) {
     console.error(err);
     $('loading').textContent = 'Sorry, the farm could not start on this device. Reloading the page may help.';
@@ -499,6 +517,7 @@ function setupTitle() {
   $('loading').hidden = true;
   $('btnPlay').hidden = false;
   $('btnPlay').addEventListener('click', () => {
+    const wasSeen = S.seen;
     G.audio.init();
     G.audio.setMusic(S.settings.music);
     G.audio.setSfx(S.settings.sfx);
@@ -522,12 +541,21 @@ function setupTitle() {
       }, 200);
     }
     S.seen = true;
+    if (!wasSeen) S.seen4 = true;
     if (offline > 0) {
       setTimeout(() => G.game.earn(offline, G.player.pos.clone().setY(2.4), 'big'), 400);
     }
-    if (S.migrated) {
+    if (S.harvestNote) {
+      const note = S.harvestNote;
+      delete S.harvestNote;
+      setTimeout(() => G.ui.openHarvestNote(note), 900);
+    } else if (S.migrated) {
       delete S.migrated;
       setTimeout(() => G.ui.openWelcome2(), 900);
+    } else if (!S.seen4 && wasSeen) {
+      // a farmer from before 4.0: show what is new, with a few boosters to try
+      for (const b of ['grow', 'crowd', 'price']) addBoost(b);
+      setTimeout(() => G.ui.openWelcome4(3), 900);
     } else if (!S.seen3 && NET.owned('grove')) {
       setTimeout(() => G.ui.openWelcome3(), 900);
     } else if (S.level >= 3) {

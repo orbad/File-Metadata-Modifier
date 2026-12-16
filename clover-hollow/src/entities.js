@@ -7,6 +7,7 @@ import { waterSurface } from './nature.js';
 import * as M2 from './models2.js';
 import * as M3 from './models3.js';
 import { perk } from './network.js';
+import { B } from './bonus.js';
 import { Builder, vmesh, smesh, tmesh, rand, randi, pick, clamp, fmt, rrect, easeOutBack, lerp } from './util.js';
 import { PRODUCTS, FIELDS, SHELF_X, SHELF_COLORS, CONVERTERS, PRODUCERS, CASH_POS, REGISTER_POS, COOP, DOCK, UNLOCK, APIARY, FARM } from './data.js';
 
@@ -32,7 +33,7 @@ export function updatePops(dt) {
 }
 
 const PLANT_SCALE = { carrot: 1.55, tomato: 1.2, corn: 1.05, wheat: 1.25, pumpkin: 1.15, strawberry: 1.35, watermelon: 1.0, potato: 1.15, blueberry: 1.0, grape: 1.0, sunflower: 1.0 };
-export const growMul = () => Math.pow(0.92, G.F.up.grow || 0) * Math.pow(0.94, perk('green')) * (G.rainK ? 1 - 0.3 * G.rainK : 1);
+export const growMul = () => Math.pow(0.92, G.F.up.grow || 0) * Math.pow(0.94, perk('green')) * (G.rainK ? 1 - 0.3 * G.rainK : 1) * B.grow();
 const treeCache = {};
 function treeGeos(type) {
   if (!treeCache[type]) treeCache[type] = type === 'apple' ? { tree: M.appleTree(), fruit: M.appleFruit() } : { tree: M2.fruitTreeGeo(type), fruit: M2.fruitGeo(type) };
@@ -145,7 +146,7 @@ export class Field {
     p.t = 1;
     p.left = this.def.yield;
     p.pop = 0.35;
-    p.golden = Math.random() < 0.035 * (1 + 0.5 * perk('golden')) * (G.rainbowK ? 1 + G.rainbowK * 2 : 1);
+    p.golden = Math.random() < 0.035 * (1 + 0.5 * perk('golden')) * (G.rainbowK ? 1 + G.rainbowK * 2 : 1) * B.golden();
     if (p.golden) {
       p.spark = G.fx.sparkle();
       p.spark.position.set(p.lx, this.def.tree ? 3.2 : 1.1, p.lz);
@@ -317,7 +318,7 @@ export class Converter {
     }
     const top = this.id === 'oven' ? 1.4 : 1.3;
     if (this.busy) {
-      this.t += dt / (this.def.time * Math.pow(0.9, G.F.up.station || 0));
+      this.t += dt / (this.def.time * Math.pow(0.9, G.F.up.station || 0) * B.station());
       this.puffT -= dt;
       if (this.puffT <= 0) {
         this.puffT = 0.28;
@@ -409,7 +410,7 @@ export class Pad {
     this.id = def.id;
     this.x = pos[0];
     this.z = pos[1];
-    this.cost = def.cost;
+    this.cost = Math.round(def.cost * B.cost());
     this.paid = G.F.padPaid[def.id] || 0;
     this.cv = document.createElement('canvas');
     this.cv.width = this.cv.height = 256;
@@ -468,13 +469,16 @@ export class Pad {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    ctx.font = '600 25px Fredoka, system-ui, sans-serif';
+    // as large as fits: long names shrink a little, short ones stay big
+    let fsz = 31;
+    ctx.font = `600 ${fsz}px Fredoka, system-ui, sans-serif`;
+    while (fsz > 22 && ctx.measureText(this.def.name).width > 232) ctx.font = `600 ${--fsz}px Fredoka, system-ui, sans-serif`;
     ctx.lineWidth = 6;
     ctx.strokeStyle = 'rgba(40,60,30,0.55)';
     ctx.strokeText(this.def.name, S / 2, 160);
     ctx.fillStyle = '#ffffff';
     ctx.fillText(this.def.name, S / 2, 160);
-    ctx.font = '700 46px Fredoka, system-ui, sans-serif';
+    ctx.font = '700 50px Fredoka, system-ui, sans-serif';
     const txt = fmt(Math.ceil(remain));
     const w = ctx.measureText(txt).width;
     const bx = S / 2 - (w + 46) / 2;
@@ -603,7 +607,7 @@ export class Truck {
   reward() {
     let v = 0;
     for (const o of this.order) v += PRODUCTS[o.type].price * o.need;
-    return Math.round(v * 1.8 * G.game.priceMul() * (1 + 0.15 * perk('trucker')));
+    return Math.round(v * 1.8 * G.game.priceMul() * (1 + 0.15 * perk('trucker')) * B.truck());
   }
   wants(type) {
     if (this.state !== 'waiting' || !this.order) return false;

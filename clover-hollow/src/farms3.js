@@ -3,7 +3,7 @@
 // at z = 0, road in front, farmland behind. Costs are multiplied by the farm's `econ`.
 
 const DOCK_PAD = [15.5, 5.8];
-const scale = (E, list) => list.map((u) => ({ ...u, cost: Math.round(u.cost * E) }));
+import { pace } from './pace.js';
 
 // ---------------- Starfield Station: a launch site with a rocket on the pad ----------------
 const STATION_E = 7000;
@@ -32,7 +32,7 @@ const station = {
     hens: { name: 'Moon hen dome', model: 'henDome', x: 16.3, z: -11.5, tableX: 13.4, tableZ: -6.8, item: 'moonegg', every: 5, cap: 12, area: [3.3, 2.8] },
     hive: { name: 'Star bee hive', model: 'starHive', x: -15.3, z: -16.8, tableX: -11.4, tableZ: -12.9, item: 'starhoney', every: 5.5, cap: 12, area: [3.2, 2.5] },
   },
-  unlocks: scale(STATION_E, [
+  unlocks: pace('station', STATION_E, [
     { id: 'f_squash', kind: 'field', type: 'squash', name: 'Solar squash bed', cost: 40, req: [] },
     { id: 's_squash', kind: 'shelf', type: 'squash', name: 'Squash stall', cost: 30, req: ['f_squash'] },
     { id: 'h_fizz', kind: 'helper', name: 'Berry astronaut', cost: 100, req: ['s_squash'], pad: [-6.2, -4.7], route: [['field:fizzberry', 'shelf:fizzberry']], look: 'astro', shirt: 0x4aa3f0 },
@@ -115,7 +115,7 @@ const lumina = {
     fluffles: { name: 'Fluffle meadow', model: 'fluffles', x: -15.3, z: -16.8, tableX: -11.4, tableZ: -12.9, item: 'starfluff', every: 5, cap: 12, area: [3.3, 2.6] },
     grotto: { name: 'Glowshroom grotto', model: 'grotto', x: 16.3, z: -11.5, tableX: 13.4, tableZ: -6.8, item: 'glowshroom', every: 5.5, cap: 12, area: [3.3, 2.8] },
   },
-  unlocks: scale(LUMINA_E, [
+  unlocks: pace('lumina', LUMINA_E, [
     { id: 'f_moonmelon', kind: 'field', type: 'moonmelon', name: 'Moonmelon patch', cost: 45, req: [] },
     { id: 's_moonmelon', kind: 'shelf', type: 'moonmelon', name: 'Moonmelon stall', cost: 32, req: ['f_moonmelon'] },
     { id: 'h_glow', kind: 'helper', name: 'Glowberry picker', cost: 100, req: ['s_moonmelon'], pad: [-6.2, -4.7], route: [['field:glowberry', 'shelf:glowberry']], look: 'alien', shirt: 0x4ad6f0 },
@@ -196,7 +196,7 @@ const bubble = {
     jellies: { name: 'Jelly lagoon', model: 'jellies', x: -15.3, z: -16.8, tableX: -11.4, tableZ: -12.9, item: 'jelly', every: 5, cap: 12, area: [3.3, 2.6] },
     puffers: { name: 'Puffer pool', model: 'puffers', x: 16.3, z: -11.5, tableX: 13.4, tableZ: -6.8, item: 'pearl', every: 6, cap: 12, area: [3.3, 2.8] },
   },
-  unlocks: scale(BUBBLE_E, [
+  unlocks: pace('bubble', BUBBLE_E, [
     { id: 'jellies', kind: 'prod', prod: 'jellies', name: 'Jelly lagoon', cost: 45, req: [], pad: [-13.2, -10.6] },
     { id: 's_jelly', kind: 'shelf', type: 'jelly', name: 'Jelly stall', cost: 32, req: ['jellies'] },
     { id: 'h_kelp', kind: 'helper', name: 'Kelp picker', cost: 100, req: ['s_jelly'], pad: [-6.2, -4.7], route: [['field:kelp', 'shelf:kelp']], look: 'alien', shirt: 0x3fd0a0 },
@@ -281,7 +281,7 @@ const crystal = {
     rollers: { name: 'Rock roller quarry', model: 'rollers', x: -15.3, z: -16.8, tableX: -11.4, tableZ: -12.9, item: 'gem', every: 5.5, cap: 12, area: [3.3, 2.6] },
     moths: { name: 'Moth lantern garden', model: 'moths', x: 16.3, z: -11.5, tableX: 13.4, tableZ: -6.8, item: 'stardust', every: 5.5, cap: 12, area: [3.3, 2.8] },
   },
-  unlocks: scale(CRYSTAL_E, [
+  unlocks: pace('crystal', CRYSTAL_E, [
     { id: 'f_cometcorn', kind: 'field', type: 'cometcorn', name: 'Comet corn field', cost: 45, req: [] },
     { id: 's_cometcorn', kind: 'shelf', type: 'cometcorn', name: 'Comet corn stall', cost: 32, req: ['f_cometcorn'] },
     { id: 'h_carrot', kind: 'helper', name: 'Crystal digger', cost: 100, req: ['s_cometcorn'], pad: [-6.2, -4.7], route: [['field:ccarrot', 'shelf:ccarrot']], look: 'alien', shirt: 0x6fe0e8 },

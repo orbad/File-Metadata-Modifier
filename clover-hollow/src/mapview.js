@@ -499,13 +499,13 @@ export class MapView {
 
   buy(id, btn) {
     const def = FARM_DEFS[id];
-    if (NET.totalStars() < def.starsReq || G.S.cash < def.cost || (def.space && !rocketBuilt(G.S))) {
+    if (NET.totalStars() < def.starsReq || G.S.cash < NET.farmCost(def.id) || (def.space && !rocketBuilt(G.S))) {
       btn.classList.remove('shake');
       void btn.offsetWidth;
       btn.classList.add('shake');
       return;
     }
-    G.S.cash -= def.cost;
+    G.S.cash -= NET.farmCost(def.id);
     const rec = NET.farmRec(id);
     rec.owned = true;
     rec.t = Date.now();
@@ -546,7 +546,7 @@ export class MapView {
       if (id === here) info = 'You are here';
       else if (own) info = rec.bank >= 1 ? `<img src="${G.iconURL.bill}" alt="">${fmt(rec.bank)}` : 'Travel';
       else if (def.space && !rocketBuilt(G.S)) info = `<img src="${G.iconURL.rocketship}" alt="">Needs the rocket`;
-      else info = `<em>★ ${def.starsReq}</em> · <img src="${G.iconURL.bill}" alt="">${fmt(def.cost)}`;
+      else info = `<em>★ ${def.starsReq}</em> · <img src="${G.iconURL.bill}" alt="">${fmt(NET.farmCost(def.id))}`;
       return `<button class="pin ${id === here ? 'here' : own ? 'owned' : 'locked'}${id === this.sel ? ' sel' : ''}" data-id="${id}" style="--c:${def.color}">
         <img class="pic" src="${G.iconURL[def.start.shelf]}" alt=""><span class="pt"><b>${def.name}</b><span class="pst">${own ? this.starsHTML(id) : '<span class="lock"></span>'}</span><span class="pinfo">${info}</span></span></button>`;
     });
@@ -591,13 +591,13 @@ export class MapView {
       }
     } else {
       const st = NET.totalStars();
-      const okStars = st >= def.starsReq, okCash = G.S.cash >= def.cost;
+      const okStars = st >= def.starsReq, okCash = G.S.cash >= NET.farmCost(def.id);
       const okRocket = !def.space || rocketBuilt(G.S);
       const rocketReq = def.space ? `<span class="${okRocket ? 'ok' : ''}"><img src="${G.iconURL.rocketship}" alt="">${okRocket ? 'Rocket ready' : 'Build the rocket at Starfield Station'}</span>` : '';
       const crew = def.crew === 'alien' ? ' Friendly alien helpers work here.' : '';
       body += `<p class="hint">${def.tagline}.${crew} New goods to grow, cook and sell:</p><div class="goods">${icons}</div>
         <div class="reqs"><span class="${okStars ? 'ok' : ''}"><i class="on"></i>${def.starsReq} farm stars <em>(you have ${st})</em></span>
-        <span class="${okCash ? 'ok' : ''}"><img src="${G.iconURL.bill}" alt="">${fmt(def.cost)}</span>${rocketReq}</div>
+        <span class="${okCash ? 'ok' : ''}"><img src="${G.iconURL.bill}" alt="">${fmt(NET.farmCost(def.id))}</span>${rocketReq}</div>
         <div class="mActs"><button class="buy${okStars && okCash && okRocket ? '' : ' no'}" data-act="buy">${def.space ? 'Buy this planet farm' : 'Buy this farm'}</button></div>`;
     }
     $('mapCard').innerHTML = `<div class="mHead" style="--c:${def.color}"><img src="${G.iconURL[def.start.shelf]}" alt=""><div><b>${def.name}</b><span>${here ? 'You are here' : own ? def.tagline : 'Not yours yet'}</span></div></div>${body}`;

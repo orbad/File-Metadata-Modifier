@@ -166,7 +166,7 @@ export function buildTerrain(scene) {
   reserve(KENNEL.x - 1, KENNEL.z - 0.9, KENNEL.x + 1, KENNEL.z + 0.9);
   reserve(-2.2, -27, 2.2, -5.5); // stations
   reserve(-19, -9, -13.8, -3.2); // house
-  reserve(COMPOST_POS.x - 1, COMPOST_POS.z - 1, COMPOST_POS.x + 1, COMPOST_POS.z + 1);
+  reserve(COMPOST_POS.x - 1, COMPOST_POS.z - 1, COMPOST_POS.x + 1.8, COMPOST_POS.z + 1.4);
   reserve(13.5, 4.5, 17.5, 7.2); // truck dock
 }
 function MAT_GROUND() {
@@ -285,6 +285,17 @@ export function buildScenery(scene) {
   scene.add(comp);
   G.compostMesh = comp;
   G.colliders.push({ c: [COMPOST_POS.x, COMPOST_POS.z, 0.55] });
+  // a little signpost with a leaf, so nobody mistakes the bin for a stall
+  const sign = new Builder();
+  sign.box(0.09, 1.3, 0.09, 0x8b5a3c, 0, 0.65, 0);
+  sign.box(0.9, 0.5, 0.07, 0xd9b77e, 0, 1.3, 0.05);
+  sign.box(0.96, 0.06, 0.09, 0x8b5a3c, 0, 1.56, 0.05);
+  sign.ball(0.15, 0, 0x5dbb57, -0.05, 1.3, 0.1, 1.5, 0.8, 0.4, 0, 0, 0.6);
+  sign.box(0.03, 0.26, 0.02, 0x3f8f33, -0.02, 1.3, 0.13, 0, 0, 0.9);
+  const sp2 = smesh(sign.build(), true, false);
+  sp2.position.set(COMPOST_POS.x + 1.0, 0, COMPOST_POS.z + 0.55);
+  sp2.rotation.y = 0.25;
+  scene.add(sp2);
 
   // butterflies (none in the snow or on the crystal desert)
   G.butterflies = [];

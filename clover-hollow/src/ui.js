@@ -2,9 +2,10 @@
 import * as THREE from 'three';
 import { G } from './state.js';
 import { fmt, clamp } from './util.js';
-import { PRODUCTS, UPGRADES, upgradeCost, xpForLevel, LUCK, FESTIVAL, FARM, FARM_DEFS, FARM_ORDER, PERKS, perkCost, SEASONS, SEASON_LEN, MASTERY, TROPHIES, TROPHY_SEEDS, MEDALS, rocketBuilt } from './data.js';
+import { PRODUCTS, UPGRADES, upgradeCost, xpForLevel, LUCK, FESTIVAL, FARM, FARM_DEFS, FARM_ORDER, PERKS, perkCost, SEASONS, SEASON_LEN, MASTERY, TROPHIES, TROPHY_SEEDS, MEDALS, rocketBuilt, COMPOST_POS } from './data.js';
 import { luckSummary } from './clover.js';
 import * as NET from './network.js';
+import { Panels } from './panels.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -23,6 +24,7 @@ export class UI {
     this.labels = $('labels');
     this.bindInput();
     this.bindButtons();
+    this.bindPanels();
   }
 
   // ---------- input ----------
@@ -209,7 +211,8 @@ export class UI {
       `<h3 class="sec">You, the farmer <em>· every farm</em></h3>` +
       UPGRADES.filter((u) => u.scope === 'farmer').map(row).join('') +
       `<h3 class="sec">${FARM.name} <em>· this farm only</em></h3>` +
-      UPGRADES.filter((u) => u.scope === 'farm').map(row).join('');
+      UPGRADES.filter((u) => u.scope === 'farm').map(row).join('') +
+      this.crewHtml();
     list.querySelectorAll('button.buy').forEach((b) =>
       b.addEventListener('click', () => {
         if (G.game.buyUpgrade(b.dataset.id)) this.renderUpgrades();
@@ -408,6 +411,7 @@ export class UI {
     $('btnBook').hidden = !(S.level >= 3 || (S.seeds || 0) > 0 || farms > 1);
     this.setSeeds();
     this.updateChips();
+    this.refreshSide2();
   }
   setSeeds(bump = false) {
     $('seedText').textContent = fmt(G.S.seeds || 0);
@@ -497,6 +501,7 @@ export class UI {
     for (const f of this.floats) f.el.remove();
     this.floats.length = 0;
     this.labels.innerHTML = '';
+    this.compTag = null;
   }
 
   // ---------- the valley almanac: perks, orders, mastery, seasons, farms ----------
@@ -504,7 +509,7 @@ export class UI {
     this.modalKind = 'book';
     this.bookTab = tab;
     const ready = NET.trophiesReady().length;
-    const tabs = [['perks', 'Perks'], ['trophies', `Trophies${ready ? ` <i class="tdot">${ready}</i>` : ''}`], ['orders', 'Orders'], ['mastery', 'Mastery'], ['seasons', 'Seasons'], ['farms', 'Farms']];
+    const tabs = [['perks', 'Perks'], ['trophies', `Trophies${ready ? ` <i class="tdot">${ready}</i>` : ''}`], ['museum', 'Museum'], ['orders', 'Orders'], ['mastery', 'Mastery'], ['seasons', 'Seasons'], ['farms', 'Farms'], ['legacy', 'Legacy']];
     this.openModal(
       'Valley almanac',
       `<div class="tabs">${tabs.map(([k, n]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</div><div id="bookBody"></div>`,
@@ -553,6 +558,10 @@ export class UI {
           }
         }),
       );
+    } else if (tab === 'museum') {
+      this.renderMuseum(el);
+    } else if (tab === 'legacy') {
+      this.renderLegacy(el);
     } else if (tab === 'trophies') {
       const rows = TROPHIES.map((t) => {
         const st = NET.trophy(t);
@@ -627,7 +636,7 @@ export class UI {
         const rec = S.farms[id];
         const n = NET.stars(id);
         const stars = [0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
-        return `<div class="farmRow${own ? '' : ' locked'}" style="--c:${def.color}"><img src="${G.iconURL[def.start.shelf]}" alt=""><div><b>${def.name}</b><span>${own ? `${Math.round(NET.progress(id) * 100)}% built · earned ${fmt((rec && rec.earned) || 0)}` : `Needs ${def.starsReq} stars${def.space && !rocketBuilt(S) ? ', the rocket' : ''} and ${fmt(def.cost)}`}</span></div><span class="fst">${own ? stars : ''}</span></div>`;
+        return `<div class="farmRow${own ? '' : ' locked'}" style="--c:${def.color}"><img src="${G.iconURL[def.start.shelf]}" alt=""><div><b>${def.name}</b><span>${own ? `${Math.round(NET.progress(id) * 100)}% built · earned ${fmt((rec && rec.earned) || 0)}` : `Needs ${def.starsReq} stars${def.space && !rocketBuilt(S) ? ', the rocket' : ''} and ${fmt(NET.farmCost(id))}`}</span></div><span class="fst">${own ? stars : ''}</span></div>`;
       }).join('') + `<p class="hint">Earn a star on a farm for opening every stall, for hiring every helper and for building everything. Stars open new farms on the valley map, and each one brings 5 seeds. The planet farms also need the rocket from Starfield Station.</p>`;
     }
   }
@@ -703,8 +712,8 @@ export class UI {
   }
   addBubble(c) {
     const el = document.createElement('div');
-    el.className = 'bubble';
-    el.innerHTML = `<img src="${G.iconURL[c.type]}" alt=""><span></span>`;
+    el.className = 'bubble' + (c.vip ? ' vip' : '');
+    el.innerHTML = (c.vip ? `<img class="vc" src="${G.iconURL.crown}" alt="">` : '') + `<img src="${G.iconURL[c.type]}" alt=""><span></span>`;
     this.labels.appendChild(el);
     this.bubbles.set(c, { el, span: el.querySelector('span'), dirty: true, kind: 'cust' });
   }
@@ -765,6 +774,21 @@ export class UI {
         b.el.style.transform = `translate(${x | 0}px, ${p.y | 0}px) translate(-50%, -100%)`;
       }
     }
+    // name tag over the compost bin while you are nearby
+    if (G.player && G.started) {
+      if (!this.compTag) {
+        this.compTag = document.createElement('div');
+        this.compTag.className = 'wtag';
+        this.compTag.textContent = 'Compost bin';
+        this.labels.appendChild(this.compTag);
+      }
+      const near = Math.hypot(G.player.pos.x - COMPOST_POS.x, G.player.pos.z - COMPOST_POS.z) < 9;
+      _v.set(COMPOST_POS.x + 0.4, 2.3, COMPOST_POS.z);
+      this.project(_v, p);
+      const show = near && p.vis;
+      this.compTag.style.display = show ? '' : 'none';
+      if (show) this.compTag.style.transform = `translate(${p.x | 0}px, ${p.y | 0}px) translate(-50%, -100%)`;
+    }
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const f = this.floats[i];
       f.t += dt;
@@ -781,3 +805,5 @@ export class UI {
     }
   }
 }
+
+Object.assign(UI.prototype, Panels);

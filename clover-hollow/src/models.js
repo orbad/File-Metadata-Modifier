@@ -249,6 +249,12 @@ export function buildCharacter(o = {}) {
   } else {
     b.cyl(0.285, 0.29, 0.14, 9, pants, 0, 0.53, 0);
   }
+  if (o.sash) {
+    // a golden sash for VIP guests
+    b.box(0.07, 0.66, 0.06, 0xf6c12d, 0, 0.73, 0.26, 0, 0, 0.62);
+    b.box(0.07, 0.66, 0.06, 0xf6c12d, 0, 0.73, -0.26, 0, 0, -0.62);
+    b.ball(0.05, 0, 0xe2453c, -0.13, 0.62, 0.29);
+  }
   // neck + head
   b.cyl(0.09, 0.1, 0.1, 6, skin, 0, 0.99, 0);
   const alien = o.alien ?? -1; // 0..3: which kind of alien, or -1 for an earthling
@@ -315,6 +321,17 @@ export function buildCharacter(o = {}) {
   } else if (o.hat === 'sun') {
     b.cyl(0.4, 0.4, 0.03, 14, o.hatColor ?? 0xef8fae, 0, 1.42, 0);
     b.ball(0.24, 1, o.hatColor ?? 0xef8fae, 0, 1.48, 0, 1, 0.6, 1);
+  } else if (o.hat === 'top') {
+    b.cyl(0.32, 0.32, 0.03, 14, o.hatColor ?? 0x2b2d42, 0, 1.43, 0);
+    b.cyl(0.19, 0.21, 0.4, 12, o.hatColor ?? 0x2b2d42, 0, 1.64, 0);
+    b.cyl(0.215, 0.215, 0.07, 12, 0xe2453c, 0, 1.49, 0);
+  } else if (o.hat === 'crown') {
+    b.cyl(0.21, 0.19, 0.14, 10, 0xf6c12d, 0, 1.49, 0);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * PI * 2;
+      b.cone(0.06, 0.16, 4, 0xf6c12d, Math.cos(a) * 0.18, 1.63, Math.sin(a) * 0.18);
+      b.ball(0.03, 0, [0xe2453c, 0x4fa8e8, 0x6fe08a][i % 3], Math.cos(a) * 0.205, 1.49, Math.sin(a) * 0.205);
+    }
   } else if (o.hat === 'astro') {
     // open-faced space helmet: a white shell behind the face, a coloured rim and a little antenna
     b.ball(0.335, 1, 0xf3f4f8, 0, 1.27, -0.13);

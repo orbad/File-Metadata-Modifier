@@ -8,6 +8,8 @@ import { popIn } from './entities.js';
 import { angleLerp, clamp, rand, randi, pick, damp, vmesh, MAT } from './util.js';
 import { PRODUCTS, SIDEWALK_Z, COOP, KENNEL, CASH_POS, FARM } from './data.js';
 import { perk } from './network.js';
+import { B } from './bonus.js';
+import { CREW_NAMES, CREW_MAX, crewNeed } from './data4.js';
 
 const _v = new THREE.Vector3();
 
@@ -68,7 +70,7 @@ export class Player {
     return 6 + 2 * (G.S.up.cap || 0) + 3 * perk('carry');
   }
   get speed() {
-    return 5.4 * (1 + 0.07 * (G.S.up.speed || 0));
+    return 5.4 * (1 + 0.07 * (G.S.up.speed || 0)) * B.walk();
   }
   update(dt, input) {
     this.stack.cap = this.cap();
@@ -166,11 +168,41 @@ export class Helper {
       this.grow = 0;
     }
   }
+  // This helper's record on this farm: a name, a level and experience toward the next one.
+  crew() {
+    const F = G.F;
+    F.crew = F.crew || {};
+    let c = F.crew[this.def.id];
+    if (!c) {
+      const kind = FARM.crew === 'alien' ? 'alien' : FARM.crew === 'astro' && this.def.look !== 'chef' ? 'astro' : 'farm';
+      const used = new Set(Object.values(F.crew).map((x) => x.name));
+      const free = CREW_NAMES[kind].filter((n) => !used.has(n));
+      c = F.crew[this.def.id] = { name: pick(free.length ? free : CREW_NAMES[kind]), lvl: 1, xp: 0 };
+    }
+    return c;
+  }
+  crewCarry() {
+    return Math.floor((this.crew().lvl - 1) / 2);
+  }
+  crewSpeed() {
+    return 1 + 0.05 * (this.crew().lvl - 1);
+  }
+  // every item delivered teaches the helper a little
+  learn() {
+    const c = this.crew();
+    if (c.lvl >= CREW_MAX) return;
+    c.xp++;
+    if (c.xp < crewNeed(c.lvl)) return;
+    c.xp = 0;
+    c.lvl++;
+    G.ui.toast(`${c.name} the ${this.def.name.toLowerCase()} reached level ${c.lvl}!`, 'good');
+    G.fx.burst(_v.set(this.pos.x, 2, this.pos.z), [0xffd23f, 0xffffff, 0x7ed957], 14, 2.2, 3.6, 0.09, 0.9);
+  }
   cap() {
-    return 4 + (G.F.up.helper || 0);
+    return 4 + (G.F.up.helper || 0) + B.helperCarry() + this.crewCarry();
   }
   get speed() {
-    return 3.3 * (1 + 0.1 * (G.F.up.helper || 0)) * (1 + 0.12 * perk('swift'));
+    return 3.3 * (1 + 0.1 * (G.F.up.helper || 0)) * (1 + 0.12 * perk('swift')) * B.helper() * this.crewSpeed();
   }
   update(dt) {
     this.stack.cap = this.cap();
@@ -194,7 +226,7 @@ export class Helper {
             const r = f.harvest(this.target);
             if (r) {
               this.stack.add(f.type, getItem(f.type), r.world);
-              this.cool = 0.22 / (1 + 0.12 * perk('swift'));
+              this.cool = 0.22 / ((1 + 0.12 * perk('swift')) * B.helper());
               if (r.golden) G.game.golden(f.type, r.world);
             }
             if (!this.target.ripe) {
@@ -235,6 +267,7 @@ export class Helper {
           const it = this.stack.take(dst.type);
           dst.pile.add(it.type, it.mesh, it.world);
           this.cool = 0.12;
+          this.learn();
         }
       }
     }
@@ -301,15 +334,17 @@ function shopperLook() {
 
 // ---------------- Shopper ----------------
 export class Customer {
-  constructor(shelf, want, startX = 0) {
-    this.ch = buildCharacter(shopperLook());
+  constructor(shelf, want, startX = 0, vip = null) {
+    // VIP guests dress up and buy a lot more
+    this.vip = vip;
+    this.ch = buildCharacter(vip ? { skin: vip.look.alien !== undefined ? pick(ALIEN_SKINS) : pick(SKINS), hair: pick(HAIRS), ...vip.look } : shopperLook());
     this.group = this.ch.group;
     G.scene.add(this.group);
     this.fromLeft = Math.random() < 0.5;
     this.pos = new THREE.Vector3((this.fromLeft ? -1 : 1) * (startX || rand(24, 27)), 0, SIDEWALK_Z + rand(-0.35, 0.35));
     this.vel = new THREE.Vector3();
     this.facing = this.fromLeft ? Math.PI / 2 : -Math.PI / 2;
-    this.speed = rand(2.8, 3.3);
+    this.speed = vip ? rand(2.4, 2.7) : rand(2.8, 3.3);
     this.anim = { seed: rand(0, 6) };
     this.shelf = shelf;
     this.type = shelf.type;
@@ -320,7 +355,7 @@ export class Customer {
     const anchor = new THREE.Object3D();
     anchor.position.set(0, 0.72, 0.42);
     this.ch.root.add(anchor);
-    this.stack = new Stack(anchor, 12);
+    this.stack = new Stack(anchor, Math.max(12, want));
     this.dead = false;
     this.happy = 0;
     shelf.queue.push(this);

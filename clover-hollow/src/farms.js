@@ -5,7 +5,7 @@
 import { SPACE_DEFS } from './farms3.js';
 
 const DOCK_PAD = [15.5, 5.8];
-const scale = (E, list) => list.map((u) => ({ ...u, cost: Math.round(u.cost * E) }));
+import { pace, FARM_PRICE } from './pace.js';
 
 // ---------------- Clover Hollow: the meadow farm you start with ----------------
 const HOLLOW_COOP = { x: 16.5, z: -11, nestX: 13.6, nestZ: -6.8 };
@@ -38,7 +38,7 @@ const hollow = {
     press: { name: 'Juice press', x: 0, z: -24.2, inType: 'apple', outType: 'juice', time: 2.5 },
   },
   prods: {},
-  unlocks: [
+  unlocks: pace('hollow', 1, [
     { id: 'f_tomato', kind: 'field', type: 'tomato', name: 'Tomato patch', cost: 30, req: [] },
     { id: 's_tomato', kind: 'shelf', type: 'tomato', name: 'Tomato stall', cost: 20, req: ['f_tomato'] },
     { id: 'h_carrot', kind: 'helper', name: 'Carrot farmhand', cost: 80, req: ['s_tomato'], pad: [-6.2, -4.7], route: [['field:carrot', 'shelf:carrot']], look: 'farm', shirt: 0x5aa469 },
@@ -77,7 +77,7 @@ const hollow = {
     { id: 'h_pumpkin', kind: 'helper', name: 'Pumpkin farmhand', cost: 3600, req: ['s_pumpkin'], pad: [7, -20.2], route: [['field:pumpkin', 'shelf:pumpkin']], look: 'farm', shirt: 0xb56576 },
     { id: 'e_wheat', kind: 'expand', type: 'wheat', name: 'Bigger wheat field', cost: 2300, req: ['h_bread'] },
     { id: 'd_windmill', kind: 'decor', decor: 'windmill', name: 'Old windmill', cost: 5200, req: ['s_pumpkin'], pad: [-16, -25.5], charm: 2 },
-  ],
+  ], 0.6),
   quests: [
     { t: 'harvest', item: 'carrot', n: 6, text: 'Walk through the carrot patch to pick carrots' },
     { t: 'stock', item: 'carrot', n: 6, text: 'Bring the carrots to the carrot stall' },
@@ -143,7 +143,7 @@ const bay = {
   prods: {
     pier: { name: 'Fishing pier', model: 'pier', x: 19.5, z: -12.5, tableX: 16.4, tableZ: -12.5, item: 'fish', every: 5, cap: 12, area: [2.4, 2.2] },
   },
-  unlocks: scale(BAY_E, [
+  unlocks: pace('bay', BAY_E, [
     { id: 'f_watermelon', kind: 'field', type: 'watermelon', name: 'Watermelon patch', cost: 40, req: [] },
     { id: 's_watermelon', kind: 'shelf', type: 'watermelon', name: 'Melon stall', cost: 30, req: ['f_watermelon'] },
     { id: 'h_straw', kind: 'helper', name: 'Berry picker', cost: 100, req: ['s_watermelon'], pad: [-6.2, -4.7], route: [['field:strawberry', 'shelf:strawberry']], look: 'farm', shirt: 0xe8455a, hat: 'sun' },
@@ -223,7 +223,7 @@ const ridge = {
     sheep: { name: 'Sheep meadow', model: 'sheep', x: -15.3, z: -16.8, tableX: -11.4, tableZ: -12.9, item: 'wool', every: 5, cap: 12, area: [3.3, 2.6] },
     cows: { name: 'Cow barn', model: 'cows', x: 16.3, z: -11.5, tableX: 13.4, tableZ: -6.8, item: 'milk', every: 5.5, cap: 12, area: [3.3, 2.8] },
   },
-  unlocks: scale(RIDGE_E, [
+  unlocks: pace('ridge', RIDGE_E, [
     { id: 'f_blueberry', kind: 'field', type: 'blueberry', name: 'Blueberry bushes', cost: 45, req: [] },
     { id: 's_blueberry', kind: 'shelf', type: 'blueberry', name: 'Blueberry stall', cost: 32, req: ['f_blueberry'] },
     { id: 'h_potato', kind: 'helper', name: 'Potato farmhand', cost: 100, req: ['s_blueberry'], pad: [-6.2, -4.7], route: [['field:potato', 'shelf:potato']], look: 'farm', shirt: 0xb08a5a },
@@ -303,7 +303,7 @@ const grove = {
     logs: { name: 'Mushroom logs', model: 'logs', x: -15.3, z: -16.8, tableX: -11.4, tableZ: -12.9, item: 'mushroom', every: 5.5, cap: 12, area: [3.2, 2.5] },
     maple: { name: 'Maple taps', model: 'maple', x: 16.3, z: -11.5, tableX: 13.4, tableZ: -6.8, item: 'syrup', every: 6, cap: 12, area: [3.3, 2.8] },
   },
-  unlocks: scale(GROVE_E, [
+  unlocks: pace('grove', GROVE_E, [
     { id: 'logs', kind: 'prod', prod: 'logs', name: 'Mushroom logs', cost: 45, req: [], pad: [-13.2, -10.6] },
     { id: 's_mushroom', kind: 'shelf', type: 'mushroom', name: 'Mushroom stall', cost: 32, req: ['logs'] },
     { id: 'h_grape', kind: 'helper', name: 'Grape picker', cost: 100, req: ['s_mushroom'], pad: [-6.2, -4.7], route: [['field:grape', 'shelf:grape']], look: 'farm', shirt: 0x8a4fb0 },
@@ -359,3 +359,5 @@ const grove = {
 };
 
 export const FARM_DEFS = { hollow, bay, ridge, grove, ...SPACE_DEFS };
+// later farms cost more to buy than their listed price (see pace.js)
+for (const id in FARM_PRICE) FARM_DEFS[id].cost = Math.round(FARM_DEFS[id].cost * FARM_PRICE[id]);

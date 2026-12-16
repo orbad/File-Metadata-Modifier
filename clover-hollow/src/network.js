@@ -3,6 +3,7 @@
 import { G } from './state.js';
 import { FARM_DEFS, FARM_ORDER, PLANETS, PRODUCTS, PERKS, perkCost, MASTERY, SEASONS, SEASON_LEN, LUCK, TROPHIES, TROPHY_SEEDS } from './data.js';
 import { rand, randi, pick } from './util.js';
+import { B, uniqueCurios } from './bonus.js';
 
 export const KEY = 'cloverHollow.save.v1';
 
@@ -21,10 +22,20 @@ export function defaultSave() {
     farms: { hollow: newFarmRecord(true) },
     up: {},
     perks: {},
-    stats: { earned: 0, served: 0, harvested: 0, trucks: 0, sold: {}, play: 0, festivals: 0, requests: 0, seeds: 0 },
+    stats: { earned: 0, runEarned: 0, served: 0, harvested: 0, trucks: 0, sold: {}, play: 0, festivals: 0, requests: 0, seeds: 0, trips: 0, tasks: 0, vips: 0, boosts: 0, digs: 0 },
     requests: [],
     trophies: {},
     trophyNote: {},
+    // 4.0: boosters, curios, expeditions, daily tasks and the Grand Harvest
+    boosts: {},
+    boostLeft: {},
+    curios: {},
+    trips: { slots: [] },
+    tasks: null,
+    acorns: 0,
+    acornsEarned: 0,
+    harvests: 0,
+    heirs: {},
     daily: { day: '', streak: 0 },
     settings: { music: true, sfx: true },
     t: Date.now(),
@@ -39,6 +50,9 @@ export function migrate(s) {
     const d = defaultSave();
     const out = Object.assign(d, s);
     out.stats = Object.assign(defaultSave().stats, s.stats || {});
+    // a save from before 4.0: everything earned so far counts toward the first Grand Harvest
+    if (!s.stats || s.stats.runEarned === undefined) out.stats.runEarned = out.stats.earned || 0;
+    if (!out.trips || !Array.isArray(out.trips.slots)) out.trips = { slots: [] };
     for (const id in out.farms) out.farms[id] = Object.assign(newFarmRecord(), out.farms[id]);
     if (!FARM_DEFS[out.farm] || !out.farms[out.farm] || !out.farms[out.farm].owned) out.farm = 'hollow';
     return out;
@@ -80,6 +94,8 @@ export function loadSave(hot) {
   return defaultSave();
 }
 
+// what a farm costs to buy, after Land deeds
+export const farmCost = (id) => Math.round(FARM_DEFS[id].cost * B.cost());
 export const farmRec = (id) => G.S.farms[id] || (G.S.farms[id] = newFarmRecord());
 export const owned = (id) => !!(G.S.farms[id] && G.S.farms[id].owned);
 export const perk = (id) => (G.S && G.S.perks && G.S.perks[id]) || 0;
@@ -126,10 +142,11 @@ export function idleRate(id) {
   for (const d of def.unlocks) {
     if (d.kind !== 'helper' || !rec.unlocked[d.id]) continue;
     const last = d.route[d.route.length - 1][1].split(':')[1];
-    rate += ((PRODUCTS[last] ? PRODUCTS[last].price * masteryMul(last) : 5 * def.econ) * cap) / 18;
+    const cl = (rec.crew && rec.crew[d.id] && rec.crew[d.id].lvl) || 1;
+    rate += ((PRODUCTS[last] ? PRODUCTS[last].price * masteryMul(last) : 5 * def.econ) * (cap + B.helperCarry()) * (1 + 0.05 * (cl - 1))) / 18;
   }
   if (rec.unlocked.cashier) rate *= 1.15;
-  return rate * (1 + 0.1 * (rec.up.price || 0)) * (1 + 0.04 * perk('fame')) * luckMul() * 0.26 * (1 + 0.15 * perk('idle')) * (FARM_DEFS[id].space ? 1 + 0.25 * perk('warp') : 1);
+  return rate * (1 + 0.08 * (rec.up.price || 0)) * (1 + 0.04 * perk('fame')) * luckMul() * 0.2 * (1 + 0.15 * perk('idle')) * B.idle() * B.priceBase() * (FARM_DEFS[id].space ? 1 + 0.25 * perk('warp') : 1);
 }
 export const idleCapSecs = () => 3600 * (2 + perk('pockets'));
 // Bring a farm's savings up to date. The farm you are in earns live instead.
@@ -235,9 +252,9 @@ function makeRequest(want) {
     items.push({ type: t, n: randi(8, 16) + Math.min(24, Math.floor(S.level / 2)), have: 0 });
   }
   // goods from older farms are still worth the trip: each counts at least half the newest farm's going rate
-  const floor = 4 * FARM_DEFS[FARM_ORDER.filter(owned).pop()].econ;
+  const floor = 2.5 * FARM_DEFS[FARM_ORDER.filter(owned).pop()].econ;
   let cash = 0;
-  for (const it of items) cash += Math.max(PRODUCTS[it.type].price, floor) * it.n * 1.6;
+  for (const it of items) cash += Math.max(PRODUCTS[it.type].price, floor) * it.n * 1.25;
   const buyers = ['the bakery in town', 'the village school', 'the harbour inn', 'the mountain lodge', 'the autumn fair', 'the town mayor', 'a wedding party', 'the train station café', 'the library picnic', 'the lighthouse keeper'];
   if (owned('station')) buyers.push('the space port café', 'the mission control crew');
   if (PLANETS.some(owned)) buyers.push('an alien wedding', 'the Lumina moon base', 'a band of space tourists');
@@ -325,6 +342,10 @@ export function trophyValue(id) {
       return S.clovers || 0;
     case 'level':
       return S.level || 1;
+    case 'curios':
+      return uniqueCurios();
+    case 'legacy':
+      return S.harvests || 0;
     default:
       return st[id] || 0;
   }

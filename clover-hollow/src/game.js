@@ -15,6 +15,11 @@ import {
   upgradeCost, xpForLevel, REGISTER_POS, APIARY, FESTIVAL, FARM,
 } from './data.js';
 import * as NET from './network.js';
+import { B, tickBoosts, boostDef, addBoost, randomBoost } from './bonus.js';
+import { DigSpots, giveCurio, rollCurio, announceCurio } from './curios.js';
+import { taskEvent, ensureTasks } from './tasks.js';
+import { readyCount, tripDef } from './trips.js';
+import { VIPS, VIP_LEVEL } from './data4.js';
 
 // What grows over an unbuilt spot in each biome.
 const WEEDS = {
@@ -40,6 +45,8 @@ export class Game {
     this.nearSpawn = 2;
     this.rainLeft = 0;
     this.festT = rand(...FESTIVAL.first);
+    this.vipT = rand(80, 150);
+    this.tripT = 1;
     this.festLeft = 0;
     G.rainK = 0;
     G.popping = [];
@@ -54,6 +61,7 @@ export class Game {
     G.shelves[FARM.start.shelf] = new Shelf(FARM.start.shelf, false);
     G.player = new Player();
     G.clovers = new Clovers();
+    G.digs = new DigSpots();
     for (const def of UNLOCKS) if (F.unlocked[def.id]) this.applyUnlock(def, false);
     for (const def of UNLOCKS) if (!F.unlocked[def.id]) this.wildPatch(def);
     // the farm dog goes wherever you go
@@ -256,7 +264,7 @@ export class Game {
 
   // ---------- economy ----------
   priceMul() {
-    return (1 + 0.1 * (G.F.up.price || 0)) * (1 + 0.04 * NET.perk('fame')) * luckMul();
+    return (1 + 0.08 * (G.F.up.price || 0)) * (1 + 0.04 * NET.perk('fame')) * luckMul() * B.price();
   }
   // Per-product extras: mastery, the season and the evening golden hour.
   productMul(type) {
@@ -273,7 +281,7 @@ export class Game {
   }
   addXP(n) {
     const S = G.S;
-    S.xp += n;
+    S.xp += Math.max(1, Math.round(n * B.xp()));
     // one level at a time: extra XP carries over to the next action, so big jumps arrive as a string of level-ups
     const need = xpForLevel(S.level);
     if (S.xp >= need) {
@@ -283,6 +291,7 @@ export class Game {
       S.cash += bonus;
       const seeds = S.level % 5 === 0 ? 3 : 1;
       NET.addSeeds(seeds);
+      if (S.level % 5 === 0) addBoost(randomBoost());
       G.ui.bumpCash();
       G.ui.levelBanner(S.level, bonus, seeds);
       if (S.level === NET.ORDERS_LEVEL) {
@@ -297,6 +306,7 @@ export class Game {
   earn(amount, at, cls = '') {
     G.S.cash += amount;
     G.S.stats.earned += amount;
+    G.S.stats.runEarned = (G.S.stats.runEarned || 0) + amount;
     G.F.earned = (G.F.earned || 0) + amount;
     G.ui.bumpCash();
     if (at) G.ui.floatText('+' + fmt(amount), at, cls);
@@ -304,7 +314,7 @@ export class Game {
   purchase(c) {
     const price = PRODUCTS[c.type].price;
     const fest = this.festLeft > 0 ? FESTIVAL.pay : 1;
-    const amount = Math.max(1, Math.round(c.want * price * this.priceMul() * this.productMul(c.type) * (1 + this.charm() * 0.05) * fest));
+    const amount = Math.max(1, Math.round(c.want * price * this.priceMul() * this.productMul(c.type) * (1 + this.charm() * 0.05) * fest * (c.vip ? 3 : 1)));
     const from = _v.set(c.pos.x, 1.6, c.pos.z).clone();
     G.cash.add(amount, from);
     const S = G.S;
@@ -314,6 +324,8 @@ export class Game {
     if (d2(G.player.pos, c.pos.x, c.pos.z) < 200) G.audio.sold();
     this.addXP(Math.max(1, Math.round((amount / E()) * 0.3)));
     this.event('sell', c.type, c.want);
+    this.event('serve', null, 1);
+    if (c.vip) this.vipDone(c, from);
     const tier = NET.masteryTier(c.type);
     if (tier > tierBefore) {
       NET.addSeeds(2);
@@ -321,13 +333,14 @@ export class Game {
     }
     for (const r of NET.requestSale(c.type, c.want)) {
       this.earn(r.cash, _v.set(G.player.pos.x, 2.4, G.player.pos.z).clone(), 'big');
-      NET.addSeeds(r.seeds);
-      G.ui.toast(`Order for ${r.who} done! +${fmt(r.cash)} and ${r.seeds} seeds`, 'good');
+      NET.addSeeds(r.seeds + B.orderSeeds());
+      G.ui.toast(`Order for ${r.who} done! +${fmt(r.cash)} and ${r.seeds + B.orderSeeds()} seeds`, 'good');
       G.audio.fanfare();
+      this.event('order', null, 1);
     }
   }
   golden(type, at) {
-    const bonus = Math.round(((PRODUCTS[type].price || 4 * E()) * 5 + 5 * E()) * this.priceMul());
+    const bonus = Math.round(((PRODUCTS[type].price || 4 * E()) * 3 + 4 * E()) * this.priceMul());
     this.earn(bonus, at.clone().setY(1.4), 'gold');
     G.audio.coin();
     G.fx.burst(at, [0xffe066, 0xffd23f, 0xffffff], 14, 2.5, 4, 0.1, 1);
@@ -433,6 +446,7 @@ export class Game {
     if (this.quest.prog >= this.quest.n) this.completeQuest();
   }
   event(type, key, amount) {
+    taskEvent(type, amount);
     const q = this.quest;
     if (type === 'harvest') G.S.stats.harvested += amount;
     if (type === 'collect' && !q) return;
@@ -671,7 +685,7 @@ export class Game {
       return;
     }
     // compost bin takes anything
-    if (st.count && d2(pos, COMPOST_POS.x, COMPOST_POS.z) < 1.6 * 1.6) {
+    if (st.count && d2(pos, COMPOST_POS.x, COMPOST_POS.z) < 1.5 * 1.5) {
       const it = st.take(null);
       G.fx.fly(it.mesh, it.world, new THREE.Vector3(COMPOST_POS.x, 0.9, COMPOST_POS.z), 0.3, 0.8, (m) => releaseItem(m), true);
       G.audio.drop();
@@ -687,7 +701,7 @@ export class Game {
     const shelves = Object.values(G.shelves);
     const n = shelves.length;
     const fest = this.festLeft > 0;
-    this.spawnT = Math.max(0.65, 4.2 - 0.45 * n) * (1 - 0.05 * this.charm()) * (1 - 0.08 * NET.perk('crowd')) * rand(0.7, 1.3) * (fest ? 0.45 : 1);
+    this.spawnT = Math.max(0.65, 4.2 - 0.45 * n) * (1 - 0.05 * this.charm()) * (1 - 0.08 * NET.perk('crowd')) * rand(0.7, 1.3) * (fest ? 0.45 : 1) * B.crowd();
     if (G.customers.length >= 4 + n * 3 + (fest ? 8 : 0)) return;
     let total = 0;
     const w = shelves.map((s) => {
@@ -706,6 +720,7 @@ export class Game {
         break;
       }
     }
+    if (this.spawnVip(shelves)) return;
     const maxWant = Math.min(6, 2 + Math.floor(G.S.level / 3)) + NET.perk('bigbuy');
     const want = randi(1, maxWant);
     G.customers.push(new Customer(sh, want, this.nearSpawn ? rand(6, 12) : 0));
@@ -730,6 +745,8 @@ export class Game {
     for (const h of G.helpers) h.update(dt);
     if (G.dog) G.dog.update(dt);
     G.clovers.update(dt);
+    G.digs.update(dt);
+    if (G.started) this.updateExtras(dt);
     this.updateFestival(dt);
     this.spawnCustomers(dt);
     for (const c of G.customers) c.update(dt);
@@ -762,6 +779,66 @@ export class Game {
     }
   }
 
+  // ---------- 4.0: boosters, daily tasks, expeditions coming home ----------
+  updateExtras(dt) {
+    this.vipT -= dt;
+    for (const id of tickBoosts(dt)) G.ui.toast(`${boostDef(id).name} has worn off`);
+    G.ui.updateBoostChips();
+    this.taskT = (this.taskT || 0) - dt;
+    if (this.taskT <= 0) {
+      this.taskT = 20;
+      if (ensureTasks()) G.ui.toast('New daily tasks are ready under Today', 'good');
+      G.ui.setTasks();
+    }
+    this.tripT -= dt;
+    if (this.tripT <= 0) {
+      this.tripT = 2;
+      const n = readyCount();
+      if (n > (this.tripsBack || 0)) G.ui.toast(n > 1 ? `${n} expeditions are back! Open them under Trips` : 'An expedition is back! Open it under Trips', 'good');
+      this.tripsBack = n;
+      G.ui.setTrips();
+    }
+  }
+
+  // ---------- VIP guests: a big order, a big tip and a gift ----------
+  spawnVip(shelves) {
+    if (this.vipT > 0) return false;
+    this.vipT = rand(150, 260);
+    const S = G.S;
+    const open = shelves.filter((s) => PRODUCTS[s.type].price > 0 && s.queue.length < 3);
+    if (S.level < VIP_LEVEL || shelves.length < 3 || !open.length || G.customers.some((c) => c.vip)) return false;
+    const sh = open.reduce((a, b) => (b.pile.count > a.pile.count ? b : a));
+    const pool = VIPS[FARM.crew === 'alien' ? 'alien' : FARM.crew === 'astro' ? 'astro' : 'valley'];
+    const v = pick(pool);
+    const want = randi(8, 12) + Math.min(6, Math.floor(S.level / 6));
+    G.customers.push(new Customer(sh, want, rand(14, 20), v));
+    G.ui.toast(`${v.who} is visiting the ${PRODUCTS[sh.type].name.toLowerCase()} stall! Keep it stocked`, 'good');
+    G.audio.star();
+    return true;
+  }
+  vipDone(c, at) {
+    const S = G.S;
+    S.stats.vips = (S.stats.vips || 0) + 1;
+    this.event('vip', null, 1);
+    G.fx.confetti(at, 40);
+    const r = Math.random();
+    let gift;
+    if (r < 0.45) {
+      const b = randomBoost();
+      addBoost(b);
+      gift = `a ${boostDef(b).name.toLowerCase()} booster`;
+    } else if (r < 0.75) {
+      const res = giveCurio(rollCurio(FARM.id));
+      announceCurio(res);
+      gift = res.fresh ? 'a curio for your museum' : 'a curio (you have one already)';
+    } else {
+      NET.addSeeds(3);
+      gift = '3 valley seeds';
+    }
+    G.ui.toast(`${c.vip.who} loved it! They paid triple and left ${gift}`, 'good');
+    G.audio.fanfare();
+  }
+
   // ---------- market days ----------
   updateFestival(dt) {
     if (!G.started) return;
@@ -787,6 +864,7 @@ export class Game {
         this.festLeft = FESTIVAL.length;
         this.spawnT = 0;
         G.S.stats.festivals = (G.S.stats.festivals || 0) + 1;
+        this.event('festival', null, 1);
         G.ui.toast(`Market day! Visitors pay ${Math.round((FESTIVAL.pay - 1) * 100)}% more`, 'good');
         G.audio.fanfare();
       }
@@ -916,7 +994,7 @@ export class Game {
   // ---------- persistence ----------
   serialize() {
     const S = G.S;
-    if (this.resetting) return NET.defaultSave();
+    if (this.resetting) return this.resetTo || NET.defaultSave();
     const world = { shelves: {}, convs: {}, prods: {}, nest: 0, hive: 0, pile: 0, stack: [] };
     for (const k in G.shelves) world.shelves[k] = G.shelves[k].pile.count;
     for (const k in G.convs) world.convs[k] = [G.convs[k].in.count, G.convs[k].out.count + (G.convs[k].busy ? 1 : 0)];

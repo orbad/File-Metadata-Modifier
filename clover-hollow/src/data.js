@@ -93,7 +93,8 @@ export const SHELF_COLORS = {
 // Positions shared by every farm: the market row, register, road and truck dock.
 export const CASH_POS = { x: 0, z: -1.7 };
 export const REGISTER_POS = { x: 0, z: 0 };
-export const COMPOST_POS = { x: -12.6, z: -2.4 };
+// well away from the stall row, so walking up to a stall never drops goods in the bin
+export const COMPOST_POS = { x: -18.5, z: -2.0 };
 export const KENNEL = { x: -12.6, z: -6.9 };
 export const DOCK = { x: 15.5, z: 8.3, dropX: 15.5, dropZ: 6.0 };
 export const SIDEWALK_Z = 5.4;
@@ -142,7 +143,7 @@ export const UPGRADES = [
   { id: 'cap', scope: 'farmer', name: 'Bigger basket', desc: (l) => `Carry ${6 + 2 * l} → ${8 + 2 * l} items`, base: 40, mul: 1.6, max: 20, icon: 'basket' },
   { id: 'speed', scope: 'farmer', name: 'Comfy boots', desc: (l) => `Walk ${7 * l}% → ${7 * (l + 1)}% faster`, base: 60, mul: 1.65, max: 12, icon: 'boot' },
   { id: 'grow', scope: 'farm', name: 'Rich compost', desc: (l) => `Crops and animals ${Math.round((1 - 0.92 ** l) * 100)}% → ${Math.round((1 - 0.92 ** (l + 1)) * 100)}% faster`, base: 90, mul: 1.7, max: 14, icon: 'sprout' },
-  { id: 'price', scope: 'farm', name: 'Market charm', desc: (l) => `Prices +${10 * l}% → +${10 * (l + 1)}%`, base: 120, mul: 1.7, max: 25, icon: 'tag' },
+  { id: 'price', scope: 'farm', name: 'Market charm', desc: (l) => `Prices +${8 * l}% → +${8 * (l + 1)}%`, base: 120, mul: 1.75, max: 25, icon: 'tag' },
   { id: 'shelf', scope: 'farm', name: 'Bigger stalls', desc: (l) => `Stalls hold ${12 + 4 * l} → ${16 + 4 * l}`, base: 150, mul: 1.8, max: 8, icon: 'crate' },
   { id: 'helper', scope: 'farm', name: 'Farmhand training', desc: (l) => `Helpers carry ${4 + l} → ${5 + l}, walk faster`, base: 220, mul: 1.75, max: 14, icon: 'hat' },
   { id: 'station', scope: 'farm', name: 'Quick stations', desc: (l) => `Kitchens and presses ${Math.round((1 - 0.9 ** l) * 100)}% → ${Math.round((1 - 0.9 ** (l + 1)) * 100)}% faster`, base: 260, mul: 1.8, max: 12, icon: 'gear' },
@@ -184,6 +185,12 @@ export const TROPHIES = [
   { id: 'mastery', name: 'Master grower', unit: 'mastery tiers', tiers: [5, 20, 50, 100, 160], icon: 'seeds' },
   { id: 'clovers', name: 'Lucky streak', unit: 'lucky clovers found', tiers: [10, 50, 200, 600], icon: 'clover' },
   { id: 'level', name: 'Seasoned farmer', unit: 'farmer level', tiers: [10, 20, 30, 40, 50], icon: 'hat' },
+  { id: 'curios', name: 'Collector', unit: 'curios found', tiers: [4, 10, 18, 26, 32], icon: 'museum' },
+  { id: 'trips', name: 'Explorer', unit: 'expeditions sent', tiers: [3, 15, 50, 150, 400], icon: 'balloon' },
+  { id: 'tasks', name: 'Busy bee', unit: 'daily tasks done', tiers: [5, 25, 75, 200, 500], icon: 'clipboard' },
+  { id: 'vips', name: 'Star host', unit: 'VIP guests served', tiers: [3, 15, 50, 150, 400], icon: 'crown' },
+  { id: 'digs', name: 'Treasure hunter', unit: 'spots dug', tiers: [5, 30, 100, 300, 800], icon: 'shovel' },
+  { id: 'legacy', name: 'Grand harvester', unit: 'Grand Harvests', tiers: [1, 3, 6, 10], icon: 'acorn' },
 ];
 export const TROPHY_SEEDS = [3, 5, 8, 12, 20];
 export const MEDALS = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Starlight'];
