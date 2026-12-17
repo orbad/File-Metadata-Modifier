@@ -1,6 +1,7 @@
 // Expeditions: send a vessel on a real-time trip. It keeps going while the game is
 // closed and comes home with curios, boosters, seeds and a little cash.
 import { G } from './state.js';
+import { owns } from './store.js';
 import { TRIPS, TRIP_LEVEL, VESSELS } from './data4.js';
 import { FARM_DEFS, rocketBuilt } from './data.js';
 import { owned, addSeeds } from './network.js';
@@ -10,7 +11,7 @@ import { rand, randi } from './util.js';
 
 export const tripsUnlocked = () => (G.S.level || 1) >= TRIP_LEVEL;
 // One balloon to start; a sailboat with Saltwind Bay; a shuttle once the rocket flies.
-export const slotCount = () => 1 + (owned('bay') ? 1 : 0) + (rocketBuilt(G.S) ? 1 : 0) + heir('explorer');
+export const slotCount = () => (owns('extra_balloon') ? 1 : 0) + 1 + (owned('bay') ? 1 : 0) + (rocketBuilt(G.S) ? 1 : 0) + heir('explorer');
 export const vesselName = (i) => VESSELS[Math.min(i, VESSELS.length - 1)];
 export const tripDef = (id) => TRIPS.find((t) => t.id === id);
 export const tripOpen = (t) => owned(t.gate) && (t.gate !== 'station' || rocketBuilt(G.S));
@@ -40,6 +41,17 @@ export function sendTrip(id) {
   slots()[i] = { id, start: now, end: now + tripMins(t) * 60000, cost };
   G.S.stats.trips = (G.S.stats.trips || 0) + 1;
   G.game.event('trip', id, 1);
+  G.game.save();
+  return true;
+}
+
+// A video reward: trips of an hour or less come home at once, longer ones cut their time left in half.
+export function hurryTrip(i) {
+  const s = slots()[i];
+  if (!s || tripReady(s)) return false;
+  const now = Date.now();
+  if (s.end - s.start <= 3600e3) s.end = now;
+  else s.end = now + (s.end - now) / 2;
   G.game.save();
   return true;
 }

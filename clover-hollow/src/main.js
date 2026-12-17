@@ -13,6 +13,8 @@ import * as M2 from './models2.js';
 import * as M3 from './models3.js';
 import * as M4 from './models4.js';
 import { CURIOS, BOOSTS } from './data4.js';
+import { OUTFITS, COATS } from './shopdata.js';
+import * as STORE from './store.js';
 import { refreshBonus, addBoost } from './bonus.js';
 import * as BONUS from './bonus.js';
 import * as TASKS from './tasks.js';
@@ -246,6 +248,9 @@ function renderIcons(renderer) {
   for (const id in CURIOS) add('c_' + id, vmesh(M4.curioGeo(id)), -0.35, 0.3, 0.95);
   for (const b of BOOSTS) add(b.icon, vmesh(M4.boostGeo(b.icon)), -0.4, 0.3, 0.95);
   for (const id of M4.MISC_ICONS) add(id, vmesh(M4.miscGeo(id)), -0.4, id === 'museum' || id === 'chest' ? 0.4 : 0.25, 0.95);
+  // 4.1: outfits and dog coats for the shop's wardrobe
+  for (const id in OUTFITS) add('o_' + id, M.buildCharacter({ backpack: true, skin: M.SKINS[1], hair: M.HAIRS[1], hatColor: 0x58b947, ...OUTFITS[id].look }).group, 0.5, 0.25, 0.95);
+  for (const id in COATS) add('d_' + id, M.buildDog(COATS[id]).group, 0.7, 0.3, 0.95);
   G.iconURL.up_cap = G.iconURL.basket;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   U.uCloud.value = cloud;
@@ -402,6 +407,7 @@ async function start(hot) {
       ]);
     } catch (e) {}
     G.S = NET.loadSave(hot && hot.save);
+    STORE.initStore();
     refreshBonus();
     G.audio = new Sound();
     G.audio.sfxOn = G.S.settings.sfx;
@@ -415,6 +421,7 @@ async function start(hot) {
     $('tasksIcon').src = G.iconURL.clipboard;
     $('boostIcon').src = G.iconURL.b_grow;
     $('tripsIcon').src = G.iconURL.balloon;
+    $('shopIcon').src = G.iconURL.gift;
     enhance(MAT.vc);
     enhance(MAT.scene, { season: true });
     enhance(MAT.tree, { season: true, sway: true });
@@ -430,6 +437,7 @@ async function start(hot) {
       window.claude.hot.snapshot(() => ({ save: G.game.serialize() }));
     }
     setupLifecycle();
+    STORE.connectStore();
     let last = performance.now();
     const frame = (now) => {
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
@@ -473,12 +481,14 @@ function setupLifecycle() {
   const resume = () => {
     if (!paused) return;
     paused = false;
-    if (!G.started) return;
+    // a video covering the game is not time away; the store wakes the sound when it ends
+    if (G.adShowing || !G.started) return;
     if (G.audio.ctx) G.audio.ctx.resume().catch(() => {});
     const away = G.game.offlineEarnings();
     if (away > 0) {
       G.game.earn(away, G.player.pos.clone().setY(2.4), 'big');
       G.ui.toast(`Your helpers earned ${fmt(away)} while you were away`, 'good');
+      G.ui.adOffer('away', `Double the ${fmt(away)} your helpers saved`, () => G.game.earn(away, G.player.pos.clone().setY(2.4), 'big'));
     }
     G.game.save();
   };
@@ -515,9 +525,25 @@ function setupTitle() {
     $('away').hidden = false;
   }
   if (!NET.canSave()) $('noSave').hidden = false;
+  if (STORE.storeOn()) $('credits').textContent = 'Headphones on for gentle music · videos only when you choose';
   $('loading').hidden = true;
   $('btnPlay').hidden = false;
-  $('btnPlay').addEventListener('click', () => {
+  // With savings waiting, a video (or the Farmer's pass) doubles them.
+  G.titleAds = () => {
+    const b = $('btnPlay2');
+    b.hidden = !(offline > 0 && !G.started && STORE.canOffer('away'));
+    if (!b.hidden) b.innerHTML = `${STORE.hasPass() ? `<img src="${G.iconURL.pass}" alt="">` : '<svg class="play" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9.5" fill="rgba(255,255,255,.28)"/><path d="M8 5.6v8.8l7-4.4z" fill="#fff"/></svg>'}Collect ×2${STORE.hasPass() ? ' with your pass' : ' with a video'}`;
+  };
+  G.titleAds();
+  $('btnPlay2').addEventListener('click', () => {
+    G.audio.init();
+    STORE.rewarded('away', () => play(2));
+  });
+  $('btnPlay').addEventListener('click', () => play(1));
+  const play = (mult) => {
+    if (G.started) return;
+    G.titleAds = null;
+    $('btnPlay2').hidden = true;
     const wasSeen = S.seen;
     G.audio.init();
     G.audio.setMusic(S.settings.music);
@@ -544,7 +570,7 @@ function setupTitle() {
     S.seen = true;
     if (!wasSeen) S.seen4 = true;
     if (offline > 0) {
-      setTimeout(() => G.game.earn(offline, G.player.pos.clone().setY(2.4), 'big'), 400);
+      setTimeout(() => G.game.earn(offline * mult, G.player.pos.clone().setY(2.4), 'big'), 400);
     }
     if (S.harvestNote) {
       const note = S.harvestNote;
@@ -564,7 +590,7 @@ function setupTitle() {
       if (gift) setTimeout(() => G.ui.openDaily(gift), 900);
     }
     G.game.save();
-  });
+  };
 }
 
 const hot = window.claude && window.claude.hot;

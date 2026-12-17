@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The game runs fully offline from bundled assets, so the app asks for no permissions. -->
+<!-- The game runs offline from bundled assets. The network permissions (added by the AdMob and
+     Google Play Billing libraries) are only for the optional videos and the shop. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application
@@ -12,6 +13,11 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.CloverHollow">
+
+        <!-- Set from android/monetization.properties; Google's test app ID until then. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
 
         <activity
             android:name=".MainActivity"

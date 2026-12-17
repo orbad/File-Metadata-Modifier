@@ -425,6 +425,45 @@ h3.sec em{font-style:normal;font-weight:600;font-size:15px}
 .crew span{display:block;font-size:15px;color:#6b4f38}
 @media (max-height:560px){#side2 .sideBtn{width:56px;height:60px}#side2 .sideBtn img{width:30px;height:30px}#side2 .sideBtn em{display:none}#side2{gap:7px}#findBanner{top:24%}}
 @media (max-width:420px){#side2 .sideBtn{width:60px;height:70px}#side2 .sideBtn img{width:32px;height:32px}.mcur img{width:44px;height:44px}.mcur b{font-size:13px}}
+
+/* 4.1: shop, wardrobe and video offers */
+#side2 #btnShop img{width:40px;height:40px}
+#btnPlay2{width:100%;min-height:52px;border-radius:18px;background:#f2b632;color:#fff;font-size:20px;font-weight:700;box-shadow:0 5px 0 #c98a12,0 10px 20px rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;gap:8px;padding:0 14px}
+#btnPlay2 img,#btnPlay2 .play{width:28px;height:28px}
+.buy .play{width:24px;height:24px;margin-right:4px;flex:none}
+.play.inl{width:20px;height:20px;vertical-align:-4px;background:#f2b632;border-radius:50%}
+.buy.ad{background:#f2b632;box-shadow:0 4px 0 #c98a12}
+.buy.ad.pass{background:#8a6ad8;box-shadow:0 4px 0 #6a4ab8}
+.buy.ad img{width:28px;height:28px;margin-right:2px}
+.adRow{background:#fff6dc;border-radius:16px;border-top:none;margin:4px 0}
+.vessel .hurry{display:block;font-size:14px;color:#a8701a;font-weight:700}
+.vessel .buy.ad{margin-left:auto;flex:none}
+#adOffer{position:fixed;left:50%;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 150px);transform:translateX(-50%) translateY(20px);opacity:0;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 32px);background:#f2b632;color:#fff;border-radius:999px;padding:8px 10px 8px 8px;font-size:17px;font-weight:700;box-shadow:0 5px 0 #c98a12,0 10px 24px rgba(0,0,0,.2);transition:opacity .3s,transform .35s cubic-bezier(.3,1.5,.5,1);pointer-events:auto;z-index:6}
+#adOffer.on{opacity:1;transform:translateX(-50%) translateY(0)}
+#adOffer .play,#adOffer img{width:30px;height:30px;flex:none}
+#adOffer span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#adOffer em{font-style:normal;background:rgba(255,255,255,.3);border-radius:999px;padding:2px 10px;font-size:15px}
+#adCard{position:fixed;inset:0;z-index:50;background:rgba(30,22,16,.82);display:grid;place-items:center}
+#adCard>div{background:var(--paper);border-radius:22px;padding:22px;max-width:300px;text-align:center;display:flex;flex-direction:column;gap:10px}
+#adCard b{font-size:26px;color:#a8701a}
+#adCard span{font-size:16px;color:#5c4430;font-weight:600}
+#adCard button{min-height:44px;border-radius:12px;background:#efe3cc;color:#5c4430;font-weight:700;font-size:16px}
+.shopRow.got{opacity:.65}
+.shopBuy{min-width:84px;justify-content:center}
+.passOn{background:#efe8fb}
+.passOn b{color:#6a4ab8;font-size:24px}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;margin:6px 0 4px}
+.wcard{display:flex;flex-direction:column;align-items:center;gap:4px;background:#fbf4e6;border:2px solid #f1e5cf;border-radius:16px;padding:8px 4px}
+.wcard.on{border-color:var(--green);background:#eef8e6}
+.wcard img{width:64px;height:64px}
+.wcard b{font-size:15px;text-align:center;line-height:1.15}
+.wcard .buy{min-height:40px;font-size:16px;padding:2px 10px}
+.wcard .wearing{font-size:15px;font-weight:700;color:var(--green-d);min-height:40px;display:flex;align-items:center}
+.wcard .lockTxt{font-size:13px;text-align:center;min-height:40px;display:flex;align-items:center}
+.shopFoot{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.shopFoot .buy{justify-content:center;width:100%}
+.hint.test{background:#fff6dc;border-radius:12px;padding:8px 10px}
+.buy.wide{width:100%;justify-content:center;margin-bottom:10px}
 </style>
 </head>
 <body class="intro">
@@ -456,6 +495,7 @@ h3.sec em{font-style:normal;font-weight:600;font-size:15px}
     <button class="sideBtn" id="btnTasks" aria-label="Daily tasks" hidden><img id="tasksIcon" alt=""><span id="tasksText">0/3</span><em>Today</em></button>
     <button class="sideBtn" id="btnBoost" aria-label="Boosters" hidden><img id="boostIcon" alt=""><span id="boostText">0</span><em>Boosts</em></button>
     <button class="sideBtn" id="btnTrips" aria-label="Expeditions" hidden><img id="tripsIcon" alt=""><span id="tripsText"></span><em>Trips</em></button>
+    <button class="sideBtn" id="btnShop" aria-label="Shop" hidden><img id="shopIcon" alt=""><em>Shop</em></button>
   </div>
 </div>
 <div id="fest" hidden><b>Market day!</b><span id="festText"></span><i id="festBar"><b></b></i></div>
@@ -469,6 +509,8 @@ h3.sec em{font-style:normal;font-weight:600;font-size:15px}
   <div id="luBonus"></div>
 </div>
 <div id="findBanner" aria-live="polite"></div>
+<button id="adOffer" hidden></button>
+<div id="adCard" hidden><div><b>Test video</b><span>This is where a short video would play.</span><button>Close early (no reward)</button></div></div>
 <div id="starBanner" aria-live="polite"><div class="sb"></div><div id="sbText"></div></div>
 <div id="arrive" aria-live="polite"><h2 id="arName"></h2><p id="arTag"></p></div>
 <div id="mapUI" hidden><div id="mapPins"></div><div id="mapTop"><div class="mapTitle"><b id="mapName">Valley map</b><span id="mapStars"></span></div><span class="mapBtns"><button id="mapMode" hidden></button><button id="mapClose" aria-label="Back to the farm">×</button></span></div><div id="mapCard"></div></div>
@@ -481,6 +523,7 @@ h3.sec em{font-style:normal;font-weight:600;font-size:15px}
     <div id="noSave" hidden>This window can’t keep your farm between visits. To save your progress, open the game in Chrome, Safari, Firefox or Edge.</div>
     <div id="loading">Waking up the valley…</div>
     <button id="btnPlay" hidden>Start farming</button>
+    <button id="btnPlay2" hidden></button>
     <div id="credits">Headphones on for gentle music · no ads, ever</div>
   </div>
 </div>

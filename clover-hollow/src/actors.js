@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { G } from './state.js';
 import { buildCharacter, disposeCharacter, SKINS, HAIRS, SHIRTS, PANTS, ALIEN_SKINS, ALIEN_CLOTHES, buildDog, kennelGeo } from './models.js';
+import { outfitLook, coatLook } from './store.js';
 import { Stack, getItem, releaseItem } from './containers.js';
 import { collide } from './world.js';
 import { popIn } from './entities.js';
@@ -51,9 +52,7 @@ function walkTo(a, tx, tz, dt, tol = 0.15, useCollide = true) {
 // ---------------- Player ----------------
 export class Player {
   constructor() {
-    // off-world (and at the launch site) you wear a space helmet
-    const space = FARM && (FARM.space || FARM.crew === 'astro');
-    this.ch = buildCharacter({ overalls: true, hat: space ? 'astro' : 'straw', hatColor: 0x58b947, backpack: true, shirt: 0xf6f1e4, pants: 0x3f7cc4, skin: SKINS[1], hair: HAIRS[1] });
+    this.ch = buildCharacter(this.look());
     this.group = this.ch.group;
     G.scene.add(this.group);
     this.pos = new THREE.Vector3(0, 0, -4);
@@ -65,6 +64,26 @@ export class Player {
     this.ch.root.add(anchor);
     this.stack = new Stack(anchor, this.cap());
     this.ring = null;
+  }
+  // The outfit from the wardrobe; off-world (and at the launch site) with a space helmet.
+  look() {
+    const space = FARM && (FARM.space || FARM.crew === 'astro');
+    const o = { ...outfitLook() };
+    if (space) o.hat = 'astro';
+    return { hatColor: 0x58b947, backpack: true, skin: SKINS[1], hair: HAIRS[1], ...o };
+  }
+  // Swaps in a new outfit where the farmer stands, keeping whatever they carry.
+  dress() {
+    const old = this.ch;
+    this.ch = buildCharacter(this.look());
+    this.ch.group.position.copy(old.group.position);
+    this.ch.group.rotation.copy(old.group.rotation);
+    this.ch.root.add(this.stack.anchor);
+    G.scene.remove(old.group);
+    disposeCharacter(old);
+    this.group = this.ch.group;
+    G.scene.add(this.group);
+    G.fx.confetti(this.pos.clone().setY(1.6), 30);
   }
   cap() {
     return 6 + 2 * (G.S.up.cap || 0) + 3 * perk('carry');
@@ -424,7 +443,7 @@ const PI = Math.PI;
 
 export class Dog {
   constructor(animate) {
-    this.m = buildDog();
+    this.m = buildDog(coatLook());
     this.group = this.m.group;
     G.scene.add(this.group);
     const kennel = vmesh(kennelGeo(), true, true, MAT.scene);
@@ -452,6 +471,18 @@ export class Dog {
   }
   mouth() {
     return this.m.head.localToWorld(_v.set(0, -0.05, 0.36));
+  }
+  // A new coat from the wardrobe.
+  recoat() {
+    const old = this.m;
+    this.m = buildDog(coatLook());
+    this.m.group.position.copy(old.group.position);
+    this.m.group.rotation.copy(old.group.rotation);
+    if (this.bill) this.m.head.add(this.bill);
+    G.scene.remove(old.group);
+    old.group.traverse((o) => o.geometry && o.geometry.dispose());
+    this.group = this.m.group;
+    G.scene.add(this.group);
   }
   setState(s) {
     this.state = s;

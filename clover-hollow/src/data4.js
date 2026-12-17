@@ -48,7 +48,7 @@ export const TRIPS = [
   { id: 'comet', name: 'Comet Tail', blurb: 'Glittering ice behind a comet', mins: 240, gate: 'crystal', set: 'crystal' },
 ];
 export const TRIP_LEVEL = 6;
-export const VESSELS = ['Hot-air balloon', 'Sailboat', 'Star shuttle', 'Sky galleon', 'Comet skiff'];
+export const VESSELS = ['Hot-air balloon', 'Sailboat', 'Star shuttle', 'Sky galleon', 'Comet skiff', 'Cloud zeppelin'];
 
 // ---------- daily tasks ----------
 export const TASK_LEVEL = 3;
@@ -79,7 +79,7 @@ export const crewNeed = (lvl) => Math.round(25 * Math.pow(lvl, 1.5));
 
 // ---------- the Grand Harvest: start the valley again for golden acorns and heirlooms ----------
 export const HARVEST_REQ = 'ridge'; // the farm you must own before the first Grand Harvest
-export const acornsFor = (earned, hoard = 0) => Math.floor(3 * Math.pow(Math.max(0, earned) / 1e6, 0.25) * (1 + 0.1 * hoard));
+export const acornsFor = (earned, hoard = 0, mul = 1) => Math.floor(3 * Math.pow(Math.max(0, earned) / 1e6, 0.25) * (1 + 0.1 * hoard) * mul);
 export const ACORN_BONUS = 0.01; // every acorn ever earned: +1% prices
 export const HEIRLOOMS = [
   { id: 'renown', name: 'Valley renown', desc: 'Goods sell for 10% more', max: 10, base: 4, icon: 'tag' },

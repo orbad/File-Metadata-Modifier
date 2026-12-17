@@ -73,6 +73,7 @@ export function digReward(at) {
         note += ' and a seed';
       }
       G.ui.toast(note);
+      G.ui.adOffer('dig', 'Dig deeper for another find', () => digDeeper(at));
     }
   } else if (r < 0.85) {
     const b = randomBoost();
@@ -84,6 +85,30 @@ export function digReward(at) {
   }
   G.game.addXP(8);
   G.game.event('dig', null, 1);
+}
+
+// A second dig in the same spot, as a video reward: curios still missing from this farm's set
+// are three times as likely to turn up.
+export function digDeeper(at) {
+  const items = curioSet(FARM.id).items;
+  const w = items.map(([id], r) => RARITY[r].w * (haveCurio(id) ? 1 : 3));
+  let x = Math.random() * w.reduce((a, b) => a + b, 0);
+  let pickId = items[0][0];
+  for (let i = 0; i < items.length; i++) {
+    x -= w[i];
+    if (x <= 0) {
+      pickId = items[i][0];
+      break;
+    }
+  }
+  const res = giveCurio(pickId);
+  if (res.fresh) announceCurio(res);
+  else {
+    const fee = Math.round((40 + 12 * G.S.level) * FARM.econ * G.game.priceMul());
+    G.game.earn(fee, at.clone ? at.clone().setY(1.4) : G.player.pos.clone().setY(2.2), 'gold');
+    G.ui.toast(`Another ${CURIOS[res.id].name.toLowerCase()}: the museum paid double this time`, 'good');
+  }
+  G.game.addXP(8);
 }
 
 // ---------- sparkling dig spots on the current farm ----------

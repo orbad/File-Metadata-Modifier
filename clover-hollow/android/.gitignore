@@ -9,3 +9,5 @@ local.properties
 keystore.properties
 *.jks
 *.keystore
+# Your AdMob and Play IDs (see monetization.properties.example).
+monetization.properties

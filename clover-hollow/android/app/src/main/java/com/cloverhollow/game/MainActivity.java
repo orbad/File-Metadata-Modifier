@@ -25,8 +25,9 @@ import android.widget.FrameLayout;
 
 /**
  * Clover Hollow runs as a full-screen WebView over the game's bundled HTML and JavaScript.
- * Everything loads from the APK's assets, so the game works offline and needs no permissions.
- * The page exposes window.cloverApp (pause, resume, back), which the activity calls.
+ * The game itself loads only from the APK's assets and never goes online: the WebView blocks
+ * network loads. The page exposes window.cloverApp (pause, resume, back), which the activity calls.
+ * Optional rewarded videos and the shop go through {@link StoreBridge} (window.CloverNative).
  */
 public class MainActivity extends Activity {
     private static final String ASSET_ROOT = "file:///android_asset/";
@@ -34,6 +35,7 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private WebView web;
+    private StoreBridge store;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,6 +51,7 @@ public class MainActivity extends Activity {
         hideSystemBars();
         if (Build.VERSION.SDK_INT >= 33) Api33.onBack(this, this::handleBack);
 
+        store = new StoreBridge(this);
         attachWebView();
     }
 
@@ -102,6 +105,7 @@ public class MainActivity extends Activity {
 
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        store.attach(web);
         web.loadUrl(START_URL);
     }
 
@@ -133,6 +137,7 @@ public class MainActivity extends Activity {
         hideSystemBars();
         if (web != null) web.onResume();
         callGame("resume");
+        store.onResume();
     }
 
     @Override
@@ -144,6 +149,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        store.onDestroy();
         if (web != null) {
             root.removeView(web);
             web.destroy();

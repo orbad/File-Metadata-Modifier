@@ -4,8 +4,9 @@ import { G } from './state.js';
 import { HEIRLOOMS, heirCost, acornsFor, HARVEST_REQ } from './data4.js';
 import { defaultSave, owned, KEY } from './network.js';
 import { heir } from './bonus.js';
+import { owns } from './store.js';
 
-export const acornPreview = () => acornsFor((G.S.stats && G.S.stats.runEarned) || 0, heir('hoard'));
+export const acornPreview = () => acornsFor((G.S.stats && G.S.stats.runEarned) || 0, heir('hoard'), owns('harvest_charm') ? 1.25 : 1);
 export const harvestOpen = () => owned(HARVEST_REQ) || (G.S.harvests || 0) > 0;
 export const canHarvest = () => harvestOpen() && acornPreview() >= 5;
 
@@ -21,7 +22,7 @@ export function buyHeir(id) {
 }
 
 // What you keep: who you are and what you have collected. What goes: the farms and their money.
-const KEEP = ['level', 'xp', 'seeds', 'perks', 'stats', 'trophies', 'trophyNote', 'daily', 'settings', 'seen', 'seen3', 'clovers', 'cloverSeen', 'digSeen', 'curios', 'boosts', 'boostLeft', 'trips', 'tasks', 'acorns', 'acornsEarned', 'harvests', 'heirs', 'seen4', 'tripSeen'];
+const KEEP = ['level', 'xp', 'seeds', 'perks', 'stats', 'trophies', 'trophyNote', 'daily', 'settings', 'seen', 'seen3', 'clovers', 'cloverSeen', 'digSeen', 'curios', 'boosts', 'boostLeft', 'trips', 'tasks', 'acorns', 'acornsEarned', 'harvests', 'heirs', 'seen4', 'tripSeen', 'shop'];
 
 export function grandHarvestSave() {
   const S = G.S;

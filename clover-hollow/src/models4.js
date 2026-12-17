@@ -349,6 +349,28 @@ const MISC = {
       b.ball(0.06, 0, [0xe2453c, 0x4fa8e8, 0x6fe08a][i % 3], Math.cos(a) * 0.42, 0.25, Math.sin(a) * 0.42);
     }
   },
+  // the shop: a wrapped present with a bow
+  gift(b) {
+    b.box(0.72, 0.56, 0.72, 0xe2453c, 0, 0.28, 0);
+    b.box(0.8, 0.12, 0.8, 0xf04e44, 0, 0.6, 0);
+    for (const ry of [0, PI / 2]) {
+      b.box(0.14, 0.58, 0.74, GOLD, 0, 0.29, 0, 0, ry, 0);
+      b.box(0.14, 0.13, 0.82, GOLD, 0, 0.6, 0, 0, ry, 0);
+    }
+    for (const s of [-1, 1]) b.ball(0.15, 1, GOLD, s * 0.15, 0.74, 0, 1.3, 0.75, 0.6, 0, 0, s * 0.5);
+    b.ball(0.08, 0, GOLD_D, 0, 0.73, 0);
+  },
+  // the Farmer's pass: a golden ticket with a clover
+  pass(b) {
+    b.box(0.9, 0.56, 0.06, GOLD, 0, 0.42, 0, 0.15, 0, 0.12);
+    b.box(0.78, 0.44, 0.03, 0xfff1a0, 0, 0.42, 0.04, 0.15, 0, 0.12);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * PI * 2 + PI / 4;
+      b.ball(0.08, 1, 0x58b947, Math.cos(a) * 0.08 - 0.12, 0.42 + Math.sin(a) * 0.08, 0.08, 1, 1, 0.4);
+    }
+    b.box(0.03, 0.14, 0.03, 0x3f8f34, -0.12, 0.3, 0.08, 0, 0, 0.3);
+    for (const y of [0.32, 0.46]) b.box(0.26, 0.04, 0.02, GOLD_D, 0.18, y, 0.07, 0.15, 0, 0.12);
+  },
   chest(b) {
     b.box(0.8, 0.45, 0.5, 0xa66a3e, 0, 0.23, 0);
     b.cyl(0.25, 0.25, 0.8, 10, 0xb5764a, 0, 0.45, 0, 0, 0, PI / 2, 1, 1, 1);

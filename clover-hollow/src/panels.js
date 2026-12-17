@@ -4,12 +4,13 @@ import { G } from './state.js';
 import { fmt } from './util.js';
 import { PRODUCTS, FARM, FARM_DEFS, UNLOCKS, TROPHIES } from './data.js';
 import { BOOSTS, BOOST_MAX_SECS, CURIOS, CURIO_SETS, CURIO_COUNT, RARITY, TRIPS, HEIRLOOMS, heirCost, HARVEST_REQ, TRIP_LEVEL, TASK_LEVEL, ACORN_BONUS, CREW_MAX, crewNeed } from './data4.js';
-import { boostLeft, boostCount, useBoost, boostDef, heir, uniqueCurios, setDone } from './bonus.js';
+import { boostLeft, boostCount, useBoost, boostDef, heir, uniqueCurios, setDone, addBoost, randomBoost } from './bonus.js';
 import { haveCurio, setCount } from './curios.js';
 import * as TR from './trips.js';
 import * as TK from './tasks.js';
 import * as LG from './legacy.js';
 import * as NET from './network.js';
+import { bindAdButtons } from './shopui.js';
 
 const $ = (id) => document.getElementById(id);
 const img = (k, cls = '') => `<img src="${G.iconURL[k] || ''}" alt=""${cls ? ` class="${cls}"` : ''}>`;
@@ -140,6 +141,7 @@ export const Panels = {
       `<div class="seedBank">${img('clipboard')}<div><b>Daily tasks</b><span>Three new tasks every day · each one pays ${TK.TASK_SEEDS} seeds</span></div></div>` +
       rows +
       `<div class="up chestRow${TK.chestReady() ? ' can' : ''}">${img('chest')}<div class="upText"><b>Daily chest</b><span>Finish all three for 2 boosters, 4 seeds and ${img('bill', 'inl')}${fmt(TK.chestCash())}</span></div>${chest}</div>` +
+      (T.chest && this.adButton('chest') ? `<div class="up adRow">${img('chest')}<div class="upText"><b>Bonus chest</b><span>A booster, 2 seeds and ${img('bill', 'inl')}${fmt(Math.round(TK.chestCash() / 2))}</span></div>${this.adButton('chest')}</div>` : '') +
       `<p class="hint">Tasks done in all: <b>${G.S.stats.tasks || 0}</b>. New tasks arrive at midnight.</p>`;
     el.querySelectorAll('button[data-task]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -151,6 +153,19 @@ export const Panels = {
         G.game.save();
       }),
     );
+    bindAdButtons(el, {
+      chest: () => {
+        const id = randomBoost();
+        addBoost(id);
+        NET.addSeeds(2);
+        const cash = Math.round(TK.chestCash() / 2);
+        G.game.earn(cash, G.player.pos.clone().setY(2.4), 'big');
+        G.audio.fanfare();
+        this.toast(`Bonus chest: ${boostDef(id).name}, 2 seeds and ${fmt(cash)}!`, 'good');
+        this.setBoosts(true);
+        this.setSeeds(true);
+      },
+    });
     const cb = el.querySelector('button[data-chest]');
     if (cb)
       cb.addEventListener('click', () => {
@@ -181,8 +196,10 @@ export const Panels = {
       });
       return;
     }
+    const free = this.adButton('booster');
     el.innerHTML =
       `<p class="hint">A booster runs for a few minutes while you play. Using one that is already running adds more time.</p>` +
+      (free ? `<div class="up adRow">${img('gift')}<div class="upText"><b>Free booster</b><span>A surprise booster, up to 4 a day</span></div>${free}</div>` : '') +
       BOOSTS.map((b) => {
         const n = (G.S.boosts && G.S.boosts[b.id]) || 0;
         const full = boostLeft(b.id) >= BOOST_MAX_SECS - 1;
@@ -191,6 +208,15 @@ export const Panels = {
           <button class="buy${can ? '' : ' no'}" data-boost="${b.id}" ${can ? '' : 'disabled'}>Use</button></div>`;
       }).join('') +
       `<p class="hint">Find boosters in the daily chest, on expeditions, with VIP guests, in dig spots and every 5 levels.</p>`;
+    bindAdButtons(el, {
+      booster: () => {
+        const id = randomBoost();
+        addBoost(id);
+        G.audio.star();
+        this.toast(`Free booster: ${boostDef(id).name}!`, 'good');
+        this.setBoosts(true);
+      },
+    });
     el.querySelectorAll('button[data-boost]').forEach((b) =>
       b.addEventListener('click', () => {
         if (!useBoost(b.dataset.boost)) return shake(b);
@@ -239,7 +265,8 @@ export const Panels = {
         const t = TR.tripDef(s.id);
         if (TR.tripReady(s)) return `<div class="vessel back" data-slot="${i}">${img('balloon')}<div><b>${name}</b><span>Back from ${t.name}!</span></div><button class="buy" data-open="${i}">Open</button></div>`;
         const k = Math.min(1, (Date.now() - s.start) / (s.end - s.start));
-        return `<div class="vessel out" data-slot="${i}">${img('balloon')}<div><b>${name}</b><span>Exploring ${t.name} · <em class="left">${TR.timeLeft(s)}</em></span><u class="tbar"><s style="width:${Math.round(k * 100)}%"></s></u></div></div>`;
+        const hurry = this.adButton('trip', ` data-i="${i}"`);
+        return `<div class="vessel out" data-slot="${i}">${img('balloon')}<div><b>${name}</b><span>Exploring ${t.name} · <em class="left">${TR.timeLeft(s)}</em></span><u class="tbar"><s style="width:${Math.round(k * 100)}%"></s></u>${hurry ? `<span class="hurry">${s.end - s.start <= 3600e3 ? 'Bring it home now' : 'Halve the time left'}</span>` : ''}</div>${hurry}</div>`;
       })
       .join('');
     const free = TR.freeSlot() >= 0;
@@ -268,6 +295,14 @@ export const Panels = {
         this.renderTrips();
       }),
     );
+    bindAdButtons(el, {
+      trip: (b) => {
+        if (!TR.hurryTrip(+b.dataset.i)) return;
+        G.audio.travel();
+        this.toast('A tailwind! Your balloon is hurrying home', 'good');
+        this.setTrips();
+      },
+    });
     el.querySelectorAll('button[data-open]').forEach((b) =>
       b.addEventListener('click', () => {
         const r = TR.claimTrip(+b.dataset.open);

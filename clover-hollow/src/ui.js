@@ -6,6 +6,8 @@ import { PRODUCTS, UPGRADES, upgradeCost, xpForLevel, LUCK, FESTIVAL, FARM, FARM
 import { luckSummary } from './clover.js';
 import * as NET from './network.js';
 import { Panels } from './panels.js';
+import { ShopUI } from './shopui.js';
+import * as ST from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -25,6 +27,7 @@ export class UI {
     this.bindInput();
     this.bindButtons();
     this.bindPanels();
+    this.bindShop();
   }
 
   // ---------- input ----------
@@ -246,6 +249,7 @@ export class UI {
         <div><b>${st.seeds || 0}</b><span>seeds found</span></div>
       </div>
       <p class="hint">Move with a finger anywhere on the screen, or with WASD / arrow keys. Walk over crops to pick them, near stalls to stock them, and stand on a price tag to build.</p>
+      ${ST.privacyChoices() ? '<button class="buy alt wide" id="btnPrivacy">Privacy and ad choices</button>' : ''}
       <button class="danger" id="btnReset">Start the whole valley again</button>`;
     this.openModal('Settings', html);
     $('togMusic').addEventListener('click', (e) => {
@@ -260,6 +264,7 @@ export class UI {
       e.currentTarget.classList.toggle('on', S.settings.sfx);
       e.currentTarget.setAttribute('aria-pressed', S.settings.sfx);
     });
+    if ($('btnPrivacy')) $('btnPrivacy').addEventListener('click', () => ST.openPrivacyChoices());
     $('btnReset').addEventListener('click', (e) => {
       const b = e.currentTarget;
       if (!b.dataset.sure) {
@@ -412,6 +417,7 @@ export class UI {
     this.setSeeds();
     this.updateChips();
     this.refreshSide2();
+    this.setShop();
   }
   setSeeds(bump = false) {
     $('seedText').textContent = fmt(G.S.seeds || 0);
@@ -806,4 +812,4 @@ export class UI {
   }
 }
 
-Object.assign(UI.prototype, Panels);
+Object.assign(UI.prototype, Panels, ShopUI);

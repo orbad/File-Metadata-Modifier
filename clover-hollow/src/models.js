@@ -581,8 +581,8 @@ export function nestGeo() {
 }
 
 // A shiba-like farm dog facing +z. Legs, head and tail are separate for animation.
-export function buildDog() {
-  const fur = 0xd98b45, cream = 0xf8e7c9, dark = 0x3a3330;
+export function buildDog(coat = {}) {
+  const fur = coat.fur ?? 0xd98b45, cream = coat.cream ?? 0xf8e7c9, dark = 0x3a3330;
   const group = new THREE.Group();
   const root = new THREE.Group();
   group.add(root);

@@ -1,0 +1,12 @@
+# Copy this file to monetization.properties (kept out of git) and fill in your own IDs.
+# Without monetization.properties the app is a demo build: Google's test videos, and a shop
+# that gives everything for free and says so. Debug builds always use Google's test videos.
+
+# AdMob: Apps > your app > App settings > App ID (has a ~ in it)
+admob.appId=ca-app-pub-0000000000000000~0000000000
+# AdMob: Apps > your app > Ad units > a Rewarded unit (has a / in it)
+admob.rewardedUnitId=ca-app-pub-0000000000000000/0000000000
+
+# Optional. Play Console: Monetize with Play > Monetization setup > Licensing (Base64 public key).
+# With it, the app accepts only purchases signed by Google Play.
+play.licenseKey=

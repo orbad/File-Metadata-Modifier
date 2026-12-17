@@ -1042,8 +1042,12 @@ export class Game {
   }
   reset() {
     this.resetting = true;
+    // a fresh valley, but whatever was bought in the shop stays bought
+    const fresh = NET.defaultSave();
+    if (G.S.shop) fresh.shop = G.S.shop;
+    this.resetTo = fresh;
     try {
-      localStorage.setItem(NET.KEY, JSON.stringify(NET.defaultSave()));
+      localStorage.setItem(NET.KEY, JSON.stringify(fresh));
     } catch (e) {}
     location.reload();
   }
