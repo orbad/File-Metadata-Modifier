@@ -1,0 +1,6 @@
+#include "Generated.xcconfig"
+
+// Google's test app ID, replaced by your own from Monetization.xcconfig, which `npm run build`
+// writes from mobile/monetization.json (kept out of git).
+ADMOB_APP_ID = ca-app-pub-3940256099942544~1458002511
+#include? "Monetization.xcconfig"

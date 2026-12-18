@@ -1,10 +1,10 @@
 // What the shop sells and where videos can be watched for a reward. Pure data.
-// Product ids are the Google Play product ids: create one-time products with exactly these ids
-// in the Play Console. `price` is only shown in the browser test shop; the Android app shows the
-// price Google Play reports for the player's country.
+// Product ids are the store product ids: create products with exactly these ids in Play Console
+// and App Store Connect. `price` is only shown in the browser test shop and demo builds; the app
+// shows the price the store reports for the player's country.
 
-// kind 'once': bought once and kept for good (Google Play acknowledges it).
-// kind 'pack': can be bought again and again (Google Play consumes it after the reward is saved).
+// kind 'once': bought once and kept for good (non-consumable; the store acknowledges it).
+// kind 'pack': can be bought again and again (consumable; used up after the reward is saved).
 export const SHOP = [
   { id: 'starter_pack', kind: 'once', group: 'special', name: 'Starter pack', desc: 'One of each booster, 30 seeds and the Sunday best outfit. One per farmer.', icon: 'gift', price: '$1.99', boostsEach: 1, seeds: 30, outfit: 'sunday' },
   { id: 'farmers_pass', kind: 'once', group: 'special', name: 'Farmer’s pass', desc: 'Every video reward is yours without watching a video, for good.', icon: 'pass', price: '$4.99' },

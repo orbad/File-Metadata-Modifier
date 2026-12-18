@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the game's sky, so launch and the title screen blend together. -->
+    <color name="sky">#BFE8FF</color>
+</resources>

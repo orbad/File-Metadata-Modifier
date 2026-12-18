@@ -1,10 +1,12 @@
 # Clover Hollow
 
-A cozy 3D farm-and-market game for the browser and Android. Walk your farmer through sunny low-poly farms, pick crops, stock market stalls for visiting shoppers and spend your earnings to grow. Version 2.0 turned the single farm into a valley of four farms. Version 3.0 goes to space: Starfield Station, a launch-site farm with a rocket, then three farms on other planets with alien crops, alien animals and alien helpers. Version 4.0 adds daily tasks, boosters, real-time expeditions, a museum of curios, VIP guests, helpers who level up and the Grand Harvest, a fresh start that makes every farm richer for good. All eight farms share one wallet, valley perks, trophies and orders from the market town. There are no timers, fail states or forced ads. Version 4.1 gives the Android app a shop and optional short videos, which only play when you tap one. The web version has neither.
+A cozy 3D farm-and-market game for the browser, Android and iPhone. Walk your farmer through sunny low-poly farms, pick crops, stock market stalls for visiting shoppers and spend your earnings to grow. Version 2.0 turned the single farm into a valley of four farms. Version 3.0 goes to space: Starfield Station, a launch-site farm with a rocket, then three farms on other planets with alien crops, alien animals and alien helpers. Version 4.0 adds daily tasks, boosters, real-time expeditions, a museum of curios, VIP guests, helpers who level up and the Grand Harvest, a fresh start that makes every farm richer for good. All eight farms share one wallet, valley perks, trophies and orders from the market town. There are no timers, fail states or forced ads. Version 4.1 gives the phone app a shop and optional short videos, which only play when you tap one. The web version has neither. Version 4.2 moves the phone app to Flutter, so one app runs on both Android and iPhone.
 
 ## Play
 
-**Android:** install `release/CloverHollow-4.1.apk` on the phone (allow installing from your browser or file manager when Android asks). The game itself runs offline. Only the optional videos and the shop go online. This APK is a **demo build** of the shop: it plays Google's test videos and gives shop items for free, and it says so in the shop. See [Turning on real videos and purchases](#turning-on-real-videos-and-purchases) to make it a store build. Version 4.1 installs over every earlier version and keeps your farms, stars, seeds, perks and trophies.
+**Android:** install `release/CloverHollow-4.2.apk` on the phone (allow installing from your browser or file manager when Android asks). The game itself runs offline. Only the optional videos and the shop go online. This APK is a **demo build** of the shop: it plays Google's test videos and gives shop items for free, and it says so in the shop. See [Turning on real videos and purchases](#turning-on-real-videos-and-purchases) to make it a store build. Version 4.2 installs over every earlier version, signed with the same key, and loads the game from the same kind of address, so your farms, stars, seeds, perks and trophies should carry over.
+
+**iPhone and iPad:** the same app builds for iOS from `mobile/` on a Mac with Xcode. See [Phone app](#phone-app-flutter-android-and-ios).
 
 **Share with friends:** send them `release/CloverHollow-4.0.html`. It is the whole game in one file (game, 3D engine and font included) and runs with no internet. Each person who opens it in their own browser gets their own farm, saved in that browser, so nobody shares or overwrites anyone else's progress. To keep their farm, friends should open the file in Chrome, Safari, Firefox or Edge rather than a chat app's built-in preview; the title screen says so if it cannot save. You can also put the file on any static web host and send the link: that is the easiest way for phones, and every visitor still gets their own save. On Android the APK works too.
 
@@ -66,14 +68,14 @@ A cozy 3D farm-and-market game for the browser and Android. Walk your farmer thr
 - **Steadier climb:** each farm now costs more than the one before, and its cheap first builds cost a little more, so a new farm opens up one building at a time instead of all at once. Market charm and town orders pay a little less. Boosters, expeditions and the museum give the extra push.
 - **Easier to read:** larger text everywhere, darker text colours, and the compost bin moved away from the stalls with its own sign.
 
-## Shop and videos (4.1, Android app)
+## Shop and videos (phone app)
 
-The **Shop** button (a gift box, on the right) and the video buttons only appear in the Android app. The browser, the one-file HTML and the shared web link stay free of both.
+The **Shop** button (a gift box, on the right) and the video buttons only appear in the phone app (Android and iPhone). The browser, the one-file HTML and the shared web link stay free of both.
 
 - **Videos you choose:** a short rewarded video, played only when you tap a button with a ▶ on it. You can watch one to double what your helpers saved while you were away (on the title screen or on return, 3 a day), hurry a balloon home (it halves the trip, or brings short trips home at once, 3 a day), get a free booster (4 a day, 4 hours apart), open a bonus chest after the daily chest (once a day) or dig deeper at a dig spot where you found a duplicate (5 a day). A video closed early gives nothing and does not count. Game sound pauses during a video.
 - **Shop:** the starter pack (a booster of each kind, 30 seeds and the Sunday best outfit), the Farmer's pass (every video reward without the video), an extra balloon (one more expedition at a time), the harvest charm (25% more golden acorns from each Grand Harvest), booster crates, seed pouches, four farmer outfits and three dog coats.
 - **Fair by design:** nothing is locked behind a purchase, no prices are hidden, and there are no loot boxes or timers that push you to pay. Purchases and your chosen outfit stay through a Grand Harvest and a fresh start of the valley. **Restore purchases** in the shop brings them back on a new phone.
-- **Privacy:** where the law asks for it (the EU, the UK and some US states) Google's consent form appears on first start, and a **Privacy and ad choices** button appears in the settings and the shop. Videos are limited to content suitable for all ages.
+- **Privacy:** where the law asks for it (the EU, the UK and some US states) Google's consent form appears on first start (and on iPhone, Apple's tracking question if you set it up in AdMob), and a **Privacy and ad choices** button appears in the settings and the shop. Videos are limited to content suitable for all ages.
 
 ## Graphics
 
@@ -100,36 +102,42 @@ Source lives in `src/`:
 - `mapview.js`: the valley map and the star map.
 - `game.js`: the rules of the farm you are in.
 
-## Android app
+## Phone app (Flutter, Android and iOS)
 
-`android/` is a small native app: a full-screen WebView that loads the game from the APK's own assets (`file:///android_asset/index.html`). `npm run build` writes those assets with the Fredoka font embedded, and the WebView blocks network loads, so the game page never goes online. The page exposes `window.cloverApp` (`pause`, `resume`, `back`), which the activity calls to save and mute when the app goes to the background, pay out away earnings on return, and let the back button close an open window first.
+`mobile/` is a Flutter app that runs the game full screen in a web view, on Android and iOS from one code base. It loads the one-file game (`mobile/assets/game/index.html`, written by `npm run build`) from the app's own files, so the game plays offline. On Android it is loaded from `file:///android_asset/...`, the same kind of address as the earlier Java app, so saved farms carry over. On iOS it gets a fixed made-up `https://cloverhollow.invalid/` home, which gives the save a stable place to live and is never contacted. The page exposes `window.cloverApp` (`pause`, `resume`, `back`): the app calls them to save and mute in the background, pay out away earnings on return, and let Android's back button close an open window first.
 
-The shop and the videos go through `StoreBridge.java`, which the page reaches as `window.CloverNative`. It runs Google's consent form (User Messaging Platform), AdMob rewarded videos and Google Play Billing. On the game side, `src/store.js` holds the rules and `src/shopdata.js` the catalog. A purchase is given only when Google Play reports it as paid. It is confirmed back to Google Play (consumed or acknowledged) only after the farm is saved. Anything not yet confirmed is reported again on the next start, and the game remembers what it already gave, so a crash can neither lose a purchase nor pay it twice. Add `?store=test` to the browser address to try the shop and videos on the web: purchases are free and a video is a three-second card.
+- `lib/main.dart`: the game screen, app lifecycle, back button, full screen and portrait.
+- `lib/store_bridge.dart`: the shop and the videos. It runs Google's consent form, AdMob rewarded videos (Google Mobile Ads plugin) and in-app purchases (Google Play Billing or StoreKit, through the `in_app_purchase` plugin). The page talks to it through a `CloverChannel` JavaScript channel, which `src/store.js` wraps as `window.CloverNative`.
+- `lib/config.dart`: which ad unit to use, and whether this is a demo build.
+- `test/store_bridge_test.dart`: tests for the purchase and message logic against a stand-in store (`flutter test`).
 
-Building needs JDK 17+ and the Android SDK (platform 36). Point `ANDROID_HOME` or `android/local.properties` at the SDK, then:
+On the game side, `src/store.js` holds the rules and `src/shopdata.js` the catalog. A purchase is given only when the store reports it as paid. It is confirmed back to the store (consumed, acknowledged or finished) only after the farm is saved. Anything not yet confirmed is reported again later, and the game remembers what it already gave, so a crash can neither lose a purchase nor pay it twice. Add `?store=test` to the browser address to try the shop and videos on the web: purchases are free and a video is a three-second card.
+
+Building needs Node, the Flutter SDK (3.50 or newer) and, for Android, JDK 17+ and the Android SDK; for iOS, a Mac with Xcode.
 
 ```sh
 npm install
-npm run apk     # builds the web assets, then android/app/build/outputs/apk/release/app-release.apk
-npm run icons   # optional: re-renders the launcher icons from the game's models (needs Playwright)
+npm run app:apk   # Android APK: mobile/build/app/outputs/flutter-apk/app-release.apk
+npm run app:aab   # Play Store bundle: mobile/build/app/outputs/bundle/release/app-release.aab
+npm run app:ios   # on a Mac: App Store build (mobile/build/ios/ipa); or open mobile/ios/Runner.xcworkspace in Xcode
+npm run icons     # optional: re-renders the Android and iOS icons from the game's models (needs Playwright)
 ```
 
-Release builds are signed with the key named in `android/keystore.properties` (kept out of git). Without that file they fall back to the debug key. Android only installs an update over an existing install when it is signed with the same key, so keep the key to update the game without losing the farm.
+Each `app:` script rebuilds the game first and passes `mobile/monetization.json` to Flutter when it exists. Android release builds are signed with the key named in `android/keystore.properties` (kept out of git), the same key as the earlier Java app, so the Flutter app installs over it as an update. Without that file they fall back to the debug key. Keep the key: Android only updates an app signed with the same key. For iOS, pick your Apple developer team under Signing & Capabilities in Xcode the first time.
 
-```sh
-npm run aab     # Play Store bundle: android/app/build/outputs/bundle/release/app-release.aab
-```
+`npm run app:aab` refuses to build until your own IDs are in `mobile/monetization.json`, so a demo build cannot reach the Play Store by mistake. For the App Store, always build with `npm run app:ios`, which passes the same file.
 
-`npm run aab` refuses to build until your own IDs are in `android/monetization.properties`, so a demo build cannot reach the Play Store by mistake.
+**The earlier Java app:** `android/` is the 4.1 Android app (a WebView with `StoreBridge.java`, built with `npm run apk` / `npm run aab` and `android/monetization.properties`). It works the same way on the page side and is kept until the Flutter app has proved itself on real phones; after that it can go.
 
 ## Turning on real videos and purchases
 
-Until `android/monetization.properties` exists, every build is a demo: Google's test videos, and a shop that gives items for free and says so. Debug builds always use Google's test videos, even with your IDs, so your own AdMob account never sees test traffic. To go live:
+Until `mobile/monetization.json` exists, every build is a demo: Google's test videos, and a shop that gives items for free and says so. Debug builds always use Google's test videos, even with your IDs, so your own AdMob account never sees test traffic. Copy `mobile/monetization.example.json` to `mobile/monetization.json` (it stays out of git) and fill it in as you go.
 
-1. **AdMob** (admob.google.com): add the app (Android, package `com.cloverhollow.game`), then create one **Rewarded** ad unit. Copy `android/monetization.properties.example` to `android/monetization.properties` (it stays out of git) and fill in the App ID (has a `~`) and the ad unit ID (has a `/`).
-2. **Consent messages:** in AdMob, open Privacy & messaging and publish a European regulations (GDPR) message and a US states message. The app shows them by itself where needed.
-3. **Play Console** (play.google.com/console, one-time $25 developer fee): create the app, build with `npm run aab` and upload the bundle to the Internal testing track. Play Console only lets you create products after a build that uses billing has been uploaded.
-4. **Products:** under Monetize with Play, then In-app products, create these 17 IDs exactly as written and activate them. The prices below are suggestions. Set your own, and Google Play shows each player their local price.
+**Both stores**
+
+1. **AdMob** (admob.google.com): add the app twice, once for Android and once for iOS (bundle and package ID `com.cloverhollow.game`), and create one **Rewarded** ad unit in each. Put the two App IDs (they have a `~`) and the two ad unit IDs (they have a `/`) into `monetization.json`, then run `npm run build`.
+2. **Privacy messages:** in AdMob, open Privacy & messaging and publish a European regulations (GDPR) message, a US states message and, for iOS, an IDFA explainer message. The app shows them by itself where needed; the last one leads into Apple's tracking question.
+3. **Products:** create these 17 IDs, exactly as written, in both stores. The prices are suggestions; each store shows players their local price.
 
    | Product ID | Name | Type | Suggested price |
    |---|---|---|---|
@@ -151,11 +159,22 @@ Until `android/monetization.properties` exists, every build is a demo: Google's 
    | `coat_snowy` | Snowy dog coat | One-time | $0.99 |
    | `coat_chocolate` | Chocolate dog coat | One-time | $0.99 |
 
-   "Consumable" packs can be bought again and again. The app consumes each one after giving it. "One-time" items are bought once and acknowledged. Play Console no longer asks for a type: the app decides.
-5. **Optional extra check:** copy the Base64 licence key from Play Console (Monetize with Play, then Monetization setup) into `play.licenseKey`. The app then accepts only purchases signed by Google Play.
-6. **Test for free:** add your Google account under Settings, then License testing in Play Console, and install the app from the internal testing link. Test purchases are not charged.
-7. **Store listing paperwork:** a privacy policy URL (required with ads; it should name AdMob and Google Play Billing), the Data safety form (the AdMob SDK collects the advertising ID, approximate location from IP, and app interactions; Google Play handles payments), Ads: yes, and the target audience. If you include children under 13, the app must follow Google Play's Families policy, which needs more changes (child-directed ad requests and no advertising ID), so choose 13+ unless you plan for that.
-8. **app-ads.txt:** put the line AdMob gives you in `app-ads.txt` at the root of the website listed on your store page.
+   "Consumable" packs can be bought again and again; the app uses each one up after giving it. "One-time" items are bought once and kept.
+4. **Privacy policy:** a page on the web that names AdMob and the store's billing, linked from both store listings. Both stores require it for apps with ads.
+5. **app-ads.txt:** put the line AdMob gives you in `app-ads.txt` at the root of the website listed on your store pages.
 
-Then `npm run aab` and upload the bundle to production. Keep `android/clover-hollow.jks` safe: with Play App Signing it is your upload key.
+**Google Play**
 
+1. **Play Console** (play.google.com/console, one-time $25 fee): create the app, build with `npm run app:aab` and upload the bundle to the Internal testing track. Play Console only lets you create products after a build that uses billing has been uploaded.
+2. Under Monetize with Play, then In-app products, create the 17 products and activate them. Play Console does not ask for consumable or one-time: the app decides.
+3. **Test for free:** add your Google account under Settings, then License testing, and install from the internal testing link. Test purchases are not charged.
+4. **Paperwork:** the Data safety form (the AdMob SDK collects the advertising ID, approximate location from IP, and app interactions; Google Play handles payments), Ads: yes, and the target audience. Choose 13+ unless you plan for Google Play's Families policy, which needs more changes (child-directed ad requests and no advertising ID).
+
+**App Store**
+
+1. **Apple Developer Program** (developer.apple.com, $99 a year) and a Mac with Xcode. Accept the Paid Apps agreement and add banking and tax details in App Store Connect, or in-app purchases stay unavailable.
+2. **App Store Connect:** create the app with bundle ID `com.cloverhollow.game`. Under In-App Purchases, create the 17 products: the packs as **Consumable**, everything else as **Non-Consumable**, each with a price, a display name and a review screenshot (a picture of the shop is fine).
+3. **Build and upload:** `npm run app:ios`, then upload the `.ipa` with Xcode's Organizer or the Transporter app, and test it through TestFlight. Sign in with a Sandbox account (Settings, App Store, Sandbox Account on the phone) to buy without being charged.
+4. **Paperwork:** the App Privacy details (the same data as for Google Play, plus "used for tracking" only if players allow it in Apple's question), the age rating, and a note for review that videos are optional and rewarded. `Info.plist` already holds the tracking question text, the AdMob app ID setting and Google's ad network ID; AdMob's iOS guide lists more partner ad network IDs that can raise earnings.
+
+Then build with `npm run app:aab` and `npm run app:ios` and send each build to production. Keep `android/clover-hollow.jks` safe: with Play App Signing it is your upload key.

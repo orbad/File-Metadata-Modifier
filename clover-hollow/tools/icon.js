@@ -189,7 +189,23 @@ function legacy(full, round) {
   return out;
 }
 
-window.makeIcons = () => {
+// iOS: one opaque square, cropped a little wider than the Android launcher view; iOS rounds the
+// corners itself. Returned as raw RGB, because App Store icons must not have an alpha channel.
+function iosIcon(full, size) {
+  const sq = document.createElement('canvas');
+  sq.width = sq.height = SRC;
+  const g = sq.getContext('2d');
+  g.fillStyle = '#bfe8ff';
+  g.fillRect(0, 0, SRC, SRC);
+  const crop = SRC * (14 / 108);
+  g.drawImage(full, crop, crop, SRC - crop * 2, SRC - crop * 2, 0, 0, SRC, SRC);
+  const px = downscale(sq, size).getContext('2d').getImageData(0, 0, size, size).data;
+  let bin = '';
+  for (let i = 0; i < px.length; i += 4) bin += String.fromCharCode(px[i], px[i + 1], px[i + 2]);
+  return { size, rgb: btoa(bin) };
+}
+
+window.makeIcons = (iosSizes = []) => {
   const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
@@ -208,6 +224,7 @@ window.makeIcons = () => {
     files[dir + 'ic_launcher.png'] = downscale(legacy(full, false), 48 * k).toDataURL('image/png');
     files[dir + 'ic_launcher_round.png'] = downscale(legacy(full, true), 48 * k).toDataURL('image/png');
   }
+  for (const px of iosSizes) files[`ios/${px}`] = iosIcon(full, px);
   // Previews: the full 108dp square, and as a launcher would mask it.
   files['preview/full.png'] = downscale(full, 512).toDataURL('image/png');
   files['preview/round.png'] = downscale(legacy(full, true), 256).toDataURL('image/png');

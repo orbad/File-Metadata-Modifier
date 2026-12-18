@@ -2,8 +2,9 @@
 // Also writes an offline copy for the Android app into android/app/src/main/assets,
 // with the Fredoka font embedded so the app never needs the network, and a single
 // self-contained page (dist/CloverHollow.html) to share: game, font and all in one file.
+// The Flutter app (mobile/, Android and iOS) runs that same one-file page.
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 mkdirSync('dist', { recursive: true });
 await build({
@@ -63,3 +64,17 @@ const notice = `<!--\n${notices.replace(/--/g, '- -')}-->\n`;
 const single = html.replace(tag, () => `<script>${inline}</script>`).replace('<!DOCTYPE html>', () => `<!DOCTYPE html>\n${notice}`);
 writeFileSync('dist/CloverHollow.html', single);
 console.log(`Shareable page written to dist/CloverHollow.html (${(single.length / 1048576).toFixed(1)} MB)`);
+
+// ---------- Flutter app (mobile/) ----------
+if (existsSync('mobile/pubspec.yaml')) {
+  mkdirSync('mobile/assets/game', { recursive: true });
+  writeFileSync('mobile/assets/game/index.html', single);
+  // iOS reads its AdMob app ID from Info.plist at launch, so it goes into the Xcode build settings.
+  const xc = 'mobile/ios/Flutter/Monetization.xcconfig';
+  const monet = existsSync('mobile/monetization.json') ? JSON.parse(readFileSync('mobile/monetization.json', 'utf8')) : {};
+  const iosApp = String(monet.ADMOB_APP_ID_IOS || '').trim();
+  if (iosApp) writeFileSync(xc, `// Written by build.mjs from mobile/monetization.json. Not in git.\nADMOB_APP_ID = ${iosApp}\n`);
+  else rmSync(xc, { force: true });
+  console.log(`Flutter app game written to mobile/assets/game/index.html${iosApp ? ' (with your iOS AdMob app ID)' : ''}`);
+}
+

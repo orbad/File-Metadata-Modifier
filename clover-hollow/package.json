@@ -1,6 +1,6 @@
 {
   "name": "clover-hollow",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "private": true,
   "type": "module",
   "description": "Clover Hollow - a cozy 3D farm and market game for the browser and Android",
@@ -8,7 +8,10 @@
     "build": "node build.mjs",
     "icons": "node tools/make-icons.mjs",
     "apk": "node build.mjs && cd android && ./gradlew assembleRelease",
-    "aab": "node build.mjs && cd android && ./gradlew bundleRelease"
+    "aab": "node build.mjs && cd android && ./gradlew bundleRelease",
+    "app:apk": "node build.mjs && cd mobile && flutter build apk --release $(test -f monetization.json && echo --dart-define-from-file=monetization.json)",
+    "app:aab": "node build.mjs && cd mobile && flutter build appbundle --release $(test -f monetization.json && echo --dart-define-from-file=monetization.json)",
+    "app:ios": "node build.mjs && cd mobile && flutter build ipa --release $(test -f monetization.json && echo --dart-define-from-file=monetization.json)"
   },
   "dependencies": {
     "three": "0.181.0"

@@ -1,10 +1,11 @@
 // The shop and rewarded videos. The game talks to one of three providers:
-//  - native: the Android app (window.CloverNative, added by MainActivity) with Google Play Billing
-//    and AdMob rewarded videos. A purchase is granted only when Google Play reports it as paid, and
-//    it is confirmed back to Google Play (consumed or acknowledged) only after the reward is saved,
+//  - native: the phone app (the Flutter app in mobile/ on Android and iOS, or the older Java app in
+//    android/) with Google Play or App Store purchases and AdMob rewarded videos. A purchase is
+//    granted only when the store reports it as paid, and it is confirmed back to the store
+//    (consumed, acknowledged or finished) only after the reward is saved,
 //    so a crash in between can never lose a purchase or pay it twice.
-//    An Android build made without your own IDs (see android/monetization.properties) is a demo:
-//    it says so, plays Google's test videos and hands out shop items for free.
+//    An app built without your own IDs (see mobile/monetization.example.json) is a demo: it says
+//    so, plays Google's test videos and hands out shop items for free.
 //  - test: add ?store=test to the address to try everything in a browser: videos are a short card
 //    and purchases are free. Never on by default.
 //  - none: the plain web and one-file HTML versions: no shop and no video offers.
@@ -13,9 +14,29 @@ import { SHOP, SHOP_BY_ID, AD_SPOTS, OUTFITS, COATS } from './shopdata.js';
 import { BOOSTS } from './data4.js';
 import { addBoost } from './bonus.js';
 
-const native = () => (typeof window !== 'undefined' && window.CloverNative) || null;
+// The Java Android app adds window.CloverNative itself. The Flutter app (Android and iOS) adds a
+// CloverChannel that carries JSON messages instead; this wraps it in the same six methods.
+function native() {
+  if (typeof window === 'undefined') return null;
+  if (window.CloverNative) return window.CloverNative;
+  const ch = window.CloverChannel;
+  if (!ch || typeof ch.postMessage !== 'function') return null;
+  const send = (m, ...a) => ch.postMessage(JSON.stringify({ m, a }));
+  window.CloverNative = {
+    ready: (products) => send('ready', products),
+    buy: (id) => send('buy', id),
+    finish: (token, consumable) => send('finish', token, !!consumable),
+    restore: () => send('restore'),
+    showAd: (spot) => send('showAd', spot),
+    privacyOptions: () => send('privacyOptions'),
+  };
+  return window.CloverNative;
+}
 let provider = 'none';
-const state = { ads: false, billing: false, privacy: false, demo: false };
+const state = { ads: false, billing: false, privacy: false, demo: false, store: 'Google Play' };
+// 'Google Play' or 'App Store', as the app reports it, ready for a sentence: "Google Play", "the App Store".
+const storeName = () => (state.store === 'App Store' ? 'the App Store' : 'Google Play');
+const StoreName = () => storeName().replace(/^t/, 'T');
 const prices = {};
 let adPending = null; // { spot, done }
 
@@ -24,15 +45,15 @@ export const providerName = () => provider;
 export const adsOn = () => provider === 'test' || (provider === 'native' && state.ads);
 export const privacyChoices = () => provider === 'native' && state.privacy;
 export const isTest = () => provider === 'test' || (provider === 'native' && state.demo);
-// Real Google Play purchases (not the browser test shop or a demo build).
+// Real store purchases (not the browser test shop or a demo build).
 const playStore = () => provider === 'native' && !state.demo;
 // The line under the shop: what kind of shop this is, or why nothing has a price yet.
 export function shopNote() {
   if (provider === 'test') return 'Test shop: nothing is charged and videos are a short stand-in.';
   if (state.demo) return 'Demo build: nothing is charged, and the videos are Google’s test videos.';
   if (!state.billing && !Object.keys(prices).length)
-    return 'The shop opens when Google Play is reachable. Check that you are online and signed in to the Play Store.';
-  return 'Purchases are made through Google Play. Everything you buy stays yours if you start the valley again or hold a Grand Harvest.';
+    return `The shop opens when ${storeName()} is reachable. Check that you are online and signed in to it.`;
+  return `Purchases are made through ${storeName()}. Everything you buy stays yours if you start the valley again or hold a Grand Harvest.`;
 }
 
 export function shopState() {
@@ -128,7 +149,7 @@ export function buy(id) {
   if (p.kind === 'once' && owns(id)) return false;
   if (playStore()) {
     if (!state.billing || !prices[id]) {
-      G.ui.toast('The shop is still connecting to Google Play. Try again in a moment', 'warn');
+      G.ui.toast(`The shop is still connecting to ${storeName()}. Try again in a moment`, 'warn');
       return false;
     }
     native().buy(id);
@@ -137,7 +158,7 @@ export function buy(id) {
 }
 export function restore() {
   if (playStore()) native().restore();
-  G.ui.toast(playStore() ? 'Checking Google Play for your purchases…' : `Nothing to restore in the ${state.demo ? 'demo' : 'test'} shop`, 'good');
+  G.ui.toast(playStore() ? `Checking ${storeName()} for your purchases…` : `Nothing to restore in the ${state.demo ? 'demo' : 'test'} shop`, 'good');
 }
 
 // Gives what a product holds. Safe to call again for the same purchase: a pack's token is
@@ -145,7 +166,7 @@ export function restore() {
 function onPurchase({ id, token, restored, qty }) {
   const p = SHOP_BY_ID[id];
   if (!p || !token) return;
-  // Google Play lets a player buy several of a pack at once.
+  // Google Play can let a player buy several of a pack at once.
   const n = Math.max(1, Math.min(99, qty | 0));
   const sh = shopState();
   let fresh = false;
@@ -209,8 +230,8 @@ function fromNative(type, d) {
   else if (type === 'adLoading') {
     if (adPending) G.ui.toast('Getting a video ready…', 'good');
   } else if (type === 'restored') {
-    if (d.error) G.ui.toast('Google Play could not be reached. Try again when you are online', 'warn');
-    else if (!d.count) G.ui.toast('No purchases to restore on this Google account', 'good');
+    if (d.error) G.ui.toast(`${StoreName()} could not be reached. Try again when you are online`, 'warn');
+    else if (!d.count) G.ui.toast('No purchases to restore on this account', 'good');
   }
 }
 
